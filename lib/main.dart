@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'providers/app_state_provider.dart';
 import 'providers/trial_provider.dart';
 import 'providers/program_provider.dart';
+import 'providers/pomodoro_provider.dart';
 import 'screens/intro_screen.dart';
 
 void main() {
@@ -19,6 +20,7 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AppStateProvider()),
         ChangeNotifierProvider(create: (_) => TrialProvider()),
         ChangeNotifierProvider(create: (_) => ProgramProvider()),
+        ChangeNotifierProvider(create: (_) => PomodoroProvider()),
       ],
       child: MaterialApp(
         title: 'CoMentor',

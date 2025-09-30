@@ -170,10 +170,13 @@ class ProgramProvider extends ChangeNotifier {
     return 7;
   }
 
-  // XP bilgisi
-  int get totalXP {
-    // Mock data - tamamlanan oturumlara göre hesaplanacak
-    return 3850;
+  // XP bilgisi (Pomodoro'dan güncellenecek)
+  int _totalXP = 3850;
+  int get totalXP => _totalXP;
+  
+  void addXP(int xp) {
+    _totalXP += xp;
+    notifyListeners();
   }
 
   // Haftalık gelişim

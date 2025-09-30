@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/program_provider.dart';
+import '../providers/pomodoro_provider.dart';
+import 'pomodoro_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
@@ -17,21 +19,21 @@ class DashboardScreen extends StatelessWidget {
           // Content
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Streak ve XP kartları
-                  Row(
-                    children: [
-                      Expanded(child: _StreakCard(days: 7)),
-                      const SizedBox(width: 12),
-                      Expanded(child: _XPCard(xp: 1250)),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  
-                  // Günlük hedef
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Streak ve XP kartları
+          Row(
+            children: [
+              Expanded(child: _StreakCard(days: 7)),
+              const SizedBox(width: 12),
+              Expanded(child: _XPCard(xp: 1250)),
+            ],
+          ),
+          const SizedBox(height: 24),
+          
+          // Günlük hedef
                   Consumer<ProgramProvider>(
                     builder: (context, programProvider, child) {
                       return _DailyGoalCard(programProvider: programProvider);
@@ -76,13 +78,32 @@ class DashboardScreen extends StatelessWidget {
                                 child: _TodaySessionCard(
                                   session: session,
                                   onTap: () {
-                                    programProvider.completeTodaySession(index);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text('${session.subject} - ${session.topic} ${session.isCompleted ? "tamamlandı!" : "başlatılıyor..."}'),
-                                        backgroundColor: session.isCompleted ? Colors.green : session.color,
-                                      ),
-                                    );
+                                    if (!session.isCompleted) {
+                                      // Pomodoro'ya git
+                                      final pomodoroProvider = Provider.of<PomodoroProvider>(context, listen: false);
+                                      pomodoroProvider.startStudySession(
+                                        session, 
+                                        index, 
+                                        programProvider.todayName
+                                      );
+                                      
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => const PomodoroScreen(),
+                                        ),
+                                      ).then((_) {
+                                        // Pomodoro'dan döndüğünde XP güncellenecek
+                                        // Provider otomatik olarak notifyListeners çağıracak
+                                      });
+                                    } else {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('${session.subject} - ${session.topic} zaten tamamlandı!'),
+                                          backgroundColor: Colors.green,
+                                        ),
+                                      );
+                                    }
                                   },
                                 ),
                               );
@@ -91,8 +112,8 @@ class DashboardScreen extends StatelessWidget {
                       );
                     },
                   ),
-                  const SizedBox(height: 24),
-                  
+          const SizedBox(height: 24),
+          
                   // AI Önerileri
                   Consumer<ProgramProvider>(
                     builder: (context, programProvider, child) {
@@ -101,11 +122,11 @@ class DashboardScreen extends StatelessWidget {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+          const Text(
                             'AI Önerileri',
-                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 16),
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 16),
                           ...recommendations.map((recommendation) => Padding(
                             padding: const EdgeInsets.only(bottom: 12),
                             child: _SuggestionCard(
@@ -114,8 +135,8 @@ class DashboardScreen extends StatelessWidget {
                               time: '${recommendation.estimatedTime} dk',
                               color: recommendation.priorityColor,
                               priority: recommendation.priority,
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
+                onTap: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text('${recommendation.title} başlatılıyor...'),
                                     backgroundColor: recommendation.priorityColor,
@@ -182,15 +203,15 @@ class DashboardScreen extends StatelessWidget {
                     icon: Icons.star, 
                     label: 'XP', 
                     value: '${programProvider.totalXP}'
-                  )),
-                  const SizedBox(width: 12),
+              )),
+              const SizedBox(width: 12),
                   Expanded(child: _StatCard(
                     icon: Icons.emoji_events, 
                     label: 'Günlük Hedef', 
                     value: '$progressPercentage%'
-                  )),
-                ],
-              ),
+              )),
+            ],
+          ),
             ],
           ),
         );
@@ -359,10 +380,10 @@ class _DailyGoalCard extends StatelessWidget {
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Günlük Hedef',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        children: [
+          const Text(
+            'Günlük Hedef',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -608,13 +629,23 @@ class _TodaySessionCard extends StatelessWidget {
               const Icon(
                 Icons.check_circle,
                 color: Color(0xFF58CC02),
-                size: 20,
+                size: 24,
               )
             else
-              Icon(
-                Icons.play_circle_filled,
-                color: session.color,
-                size: 24,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: session.color,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'Başlat',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ),
           ],
         ),
@@ -729,8 +760,8 @@ class _SuggestionCard extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          title,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    title,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                       ),
                       if (priority != null)
