@@ -1,65 +1,377 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
 import 'dart:async';
-import 'program_provider.dart';
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+import '../models/pomodoro_models.dart';
 
 class PomodoroProvider extends ChangeNotifier {
-  // Pomodoro ayarları
-  static const int _workDuration = 25 * 60; // 25 dakika (saniye)
-  static const int _shortBreakDuration = 5 * 60; // 5 dakika
-  static const int _longBreakDuration = 15 * 60; // 15 dakika
-
-  // Durum değişkenleri
+  final ApiService _apiService = ApiService();
+  
+  // Timer state (local)
   Timer? _timer;
-  int _remainingTime = _workDuration;
+  int _remainingTime = 25 * 60;
   bool _isRunning = false;
   bool _isPaused = false;
-  int _completedSessions = 0;
   PomodoroPhase _currentPhase = PomodoroPhase.work;
   
-  // Aktif çalışma bilgileri
-  StudySession? _currentStudySession;
-  int _currentSessionIndex = -1;
-  String _currentDay = '';
+  // API data
+  PomodoroSessionDto? _activeSession;
+  List<PomodoroSessionDto> _history = [];
+  PomodoroStatsDto? _stats;
+  List<DailyScheduleDto> _weeklySchedule = [];
+  List<StudyScheduleDto> _todaySchedule = [];
   
-  // XP ve istatistikler
-  int _sessionXP = 0;
-  int _totalStudyTime = 0; // dakika
-  List<CompletedPomodoro> _completedPomodoros = [];
+  // State
+  bool _isLoading = false;
+  String? _error;
+  int _localCompletedSessions = 0;
 
   // Getters
   int get remainingTime => _remainingTime;
   bool get isRunning => _isRunning;
   bool get isPaused => _isPaused;
-  int get completedSessions => _completedSessions;
   PomodoroPhase get currentPhase => _currentPhase;
-  StudySession? get currentStudySession => _currentStudySession;
-  int get sessionXP => _sessionXP;
-  int get totalStudyTime => _totalStudyTime;
-  List<CompletedPomodoro> get completedPomodoros => _completedPomodoros;
+  PomodoroSessionDto? get activeSession => _activeSession;
+  List<PomodoroSessionDto> get history => _history;
+  PomodoroStatsDto? get stats => _stats;
+  List<DailyScheduleDto> get weeklySchedule => _weeklySchedule;
+  List<StudyScheduleDto> get todaySchedule => _todaySchedule;
+  bool get isLoading => _isLoading;
+  String? get error => _error;
+  int get completedSessions => _stats?.completedSessions ?? _localCompletedSessions;
 
-  // Formatlanmış zaman
   String get formattedTime {
     final minutes = _remainingTime ~/ 60;
     final seconds = _remainingTime % 60;
     return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
   }
 
-  // Progress yüzdesi
   double get progress {
     final totalDuration = _getDurationForPhase(_currentPhase);
     return (_remainingTime / totalDuration);
   }
 
-  // Çalışma oturumu başlat
-  void startStudySession(StudySession session, int sessionIndex, String day) {
-    _currentStudySession = session;
-    _currentSessionIndex = sessionIndex;
-    _currentDay = day;
-    _resetToWorkPhase();
+  /// Pomodoro oturumu başlat (API)
+  Future<PomodoroSessionDto?> startPomodoro(StartPomodoroRequest request) async {
+    _isLoading = true;
+    _error = null;
     notifyListeners();
+    
+    try {
+      final response = await _apiService.post(
+        '/api/Pomodoro/start',
+        request.toJson(),
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        _activeSession = PomodoroSessionDto.fromJson(data);
+        
+        // Set timer duration
+        _remainingTime = (request.plannedDurationMinutes) * 60;
+        _currentPhase = _getPhaseFromSessionType(request.sessionType);
+        
+        // Start the local timer
+        startTimer();
+        
+        return _activeSession;
+      } else {
+        final errorData = jsonDecode(response.body);
+        _error = errorData['message'] ?? 'Pomodoro başlatılamadı';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return null;
   }
 
-  // Timer başlat
+  /// Pomodoro oturumu tamamla (API)
+  Future<PomodoroSessionDto?> completePomodoro({CompletePomodoroRequest? request}) async {
+    if (_activeSession == null) return null;
+    
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    
+    try {
+      final response = await _apiService.post(
+        '/api/Pomodoro/${_activeSession!.id}/complete',
+        request?.toJson() ?? {},
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        final completedSession = PomodoroSessionDto.fromJson(data);
+        
+        _timer?.cancel();
+        _isRunning = false;
+        _localCompletedSessions++;
+        
+        // Move to break phase
+        if (_currentPhase == PomodoroPhase.work) {
+          if (_localCompletedSessions % 4 == 0) {
+            _currentPhase = PomodoroPhase.longBreak;
+            _remainingTime = 15 * 60;
+          } else {
+            _currentPhase = PomodoroPhase.shortBreak;
+            _remainingTime = 5 * 60;
+          }
+        } else {
+          _currentPhase = PomodoroPhase.work;
+          _remainingTime = 25 * 60;
+        }
+        
+        _activeSession = null;
+        
+        // Refresh stats
+        await loadStats();
+        
+        return completedSession;
+      } else {
+        final errorData = jsonDecode(response.body);
+        _error = errorData['message'] ?? 'Pomodoro tamamlanamadı';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Pomodoro oturumu iptal et (API)
+  Future<bool> cancelPomodoro() async {
+    if (_activeSession == null) {
+      stopTimer();
+      return true;
+    }
+    
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    
+    try {
+      final response = await _apiService.post(
+        '/api/Pomodoro/${_activeSession!.id}/cancel',
+        {},
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        _timer?.cancel();
+        _isRunning = false;
+        _isPaused = false;
+        _activeSession = null;
+        _resetToWorkPhase();
+        notifyListeners();
+        return true;
+      } else {
+        final errorData = jsonDecode(response.body);
+        _error = errorData['message'] ?? 'Pomodoro iptal edilemedi';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return false;
+  }
+
+  /// Aktif oturumu getir (API)
+  Future<PomodoroSessionDto?> getActivePomodoro() async {
+    try {
+      final response = await _apiService.get('/api/Pomodoro/active');
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        if (data['session'] != null) {
+          _activeSession = PomodoroSessionDto.fromJson(data['session']);
+          
+          // Calculate remaining time
+          final elapsed = DateTime.now().difference(_activeSession!.startTime);
+          final totalSeconds = _activeSession!.plannedDurationMinutes * 60;
+          _remainingTime = totalSeconds - elapsed.inSeconds;
+          if (_remainingTime < 0) _remainingTime = 0;
+          
+          _currentPhase = _getPhaseFromSessionType(_activeSession!.sessionType);
+          
+          return _activeSession;
+        }
+      }
+    } catch (e) {
+      print('Aktif oturum alınamadı: $e');
+    }
+    return null;
+  }
+
+  /// Pomodoro geçmişi (API)
+  Future<void> loadHistory({int? subjectId, int limit = 50}) async {
+    _isLoading = true;
+    notifyListeners();
+    
+    try {
+      final queryParams = <String, String>{'limit': limit.toString()};
+      if (subjectId != null) queryParams['subjectId'] = subjectId.toString();
+      
+      final response = await _apiService.get(
+        '/api/Pomodoro/history',
+        queryParams: queryParams,
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body) as List;
+        _history = data.map((h) => PomodoroSessionDto.fromJson(h)).toList();
+      }
+    } catch (e) {
+      _error = 'Geçmiş yüklenemedi: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Pomodoro istatistikleri (API)
+  Future<void> loadStats() async {
+    try {
+      final response = await _apiService.get('/api/Pomodoro/stats');
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        _stats = PomodoroStatsDto.fromJson(data);
+        notifyListeners();
+      }
+    } catch (e) {
+      print('İstatistikler yüklenemedi: $e');
+    }
+  }
+
+  /// Haftalık program (API)
+  Future<void> loadWeeklySchedule() async {
+    try {
+      final response = await _apiService.get('/api/Pomodoro/schedule/weekly');
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body) as List;
+        _weeklySchedule = data.map((d) => DailyScheduleDto.fromJson(d)).toList();
+        notifyListeners();
+      }
+    } catch (e) {
+      print('Haftalık program yüklenemedi: $e');
+    }
+  }
+
+  /// Bugünün programı (API)
+  Future<void> loadTodaySchedule() async {
+    try {
+      final response = await _apiService.get('/api/Pomodoro/schedule/today');
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body) as List;
+        _todaySchedule = data.map((s) => StudyScheduleDto.fromJson(s)).toList();
+        notifyListeners();
+      }
+    } catch (e) {
+      print('Bugünün programı yüklenemedi: $e');
+    }
+  }
+
+  /// Ders programı ekle (API)
+  Future<StudyScheduleDto?> createSchedule(CreateScheduleRequest request) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    
+    try {
+      final response = await _apiService.post(
+        '/api/Pomodoro/schedule',
+        request.toJson(),
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        final newSchedule = StudyScheduleDto.fromJson(data);
+        
+        await loadWeeklySchedule();
+        await loadTodaySchedule();
+        
+        return newSchedule;
+      } else {
+        final errorData = jsonDecode(response.body);
+        _error = errorData['message'] ?? 'Program eklenemedi';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Ders programı güncelle (API)
+  Future<StudyScheduleDto?> updateSchedule(int scheduleId, UpdateScheduleRequest request) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    
+    try {
+      final response = await _apiService.put(
+        '/api/Pomodoro/schedule/$scheduleId',
+        request.toJson(),
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        final updatedSchedule = StudyScheduleDto.fromJson(data);
+        
+        await loadWeeklySchedule();
+        await loadTodaySchedule();
+        
+        return updatedSchedule;
+      } else {
+        final errorData = jsonDecode(response.body);
+        _error = errorData['message'] ?? 'Program güncellenemedi';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Ders programı sil (API)
+  Future<bool> deleteSchedule(int scheduleId) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    
+    try {
+      final response = await _apiService.delete('/api/Pomodoro/schedule/$scheduleId');
+      
+      if (_apiService.isSuccess(response)) {
+        await loadWeeklySchedule();
+        await loadTodaySchedule();
+        return true;
+      } else {
+        final errorData = jsonDecode(response.body);
+        _error = errorData['message'] ?? 'Program silinemedi';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return false;
+  }
+
+  // Local timer methods
   void startTimer() {
     if (_timer?.isActive == true) return;
     
@@ -71,14 +383,13 @@ class PomodoroProvider extends ChangeNotifier {
         _remainingTime--;
         notifyListeners();
       } else {
-        _onPhaseComplete();
+        _onTimerComplete();
       }
     });
     
     notifyListeners();
   }
 
-  // Timer duraklat
   void pauseTimer() {
     _timer?.cancel();
     _isRunning = false;
@@ -86,7 +397,6 @@ class PomodoroProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Timer durdur (reset)
   void stopTimer() {
     _timer?.cancel();
     _isRunning = false;
@@ -95,201 +405,138 @@ class PomodoroProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Faz tamamlandığında
-  void _onPhaseComplete() {
+  void _onTimerComplete() {
     _timer?.cancel();
     _isRunning = false;
-
-    switch (_currentPhase) {
-      case PomodoroPhase.work:
-        _completedSessions++;
-        _calculateXP();
-        
-        // Mola fazına geç
-        if (_completedSessions % 4 == 0) {
+    
+    // Auto-complete the session if there's an active one
+    if (_activeSession != null) {
+      completePomodoro();
+    } else {
+      // Local only completion
+      _localCompletedSessions++;
+      
+      if (_currentPhase == PomodoroPhase.work) {
+        if (_localCompletedSessions % 4 == 0) {
           _currentPhase = PomodoroPhase.longBreak;
-          _remainingTime = _longBreakDuration;
+          _remainingTime = 15 * 60;
         } else {
           _currentPhase = PomodoroPhase.shortBreak;
-          _remainingTime = _shortBreakDuration;
+          _remainingTime = 5 * 60;
         }
-        
-        // Completed pomodoro kaydet
-        if (_currentStudySession != null) {
-          _completedPomodoros.add(CompletedPomodoro(
-            session: _currentStudySession!,
-            completedAt: DateTime.now(),
-            xpEarned: _sessionXP,
-          ));
-          _totalStudyTime += 25; // 25 dakika çalışma
-        }
-        break;
-        
-      case PomodoroPhase.shortBreak:
-      case PomodoroPhase.longBreak:
+      } else {
         _currentPhase = PomodoroPhase.work;
-        _remainingTime = _workDuration;
-        _sessionXP = 0; // Yeni oturum için reset
-        break;
+        _remainingTime = 25 * 60;
+      }
     }
     
     notifyListeners();
   }
 
-  // XP hesapla
-  void _calculateXP() {
-    if (_currentStudySession == null) return;
-    
-    int baseXP = 50; // Temel 25 dakika XP
-    
-    // Zorluk bonusu
-    switch (_currentStudySession!.difficulty) {
-      case 'Kolay':
-        baseXP += 10;
-        break;
-      case 'Orta':
-        baseXP += 25;
-        break;
-      case 'Zor':
-        baseXP += 50;
-        break;
-    }
-    
-    // Ders tipi bonusu
-    switch (_currentStudySession!.type) {
-      case 'practice':
-        baseXP += 20;
-        break;
-      case 'exam':
-        baseXP += 40;
-        break;
-      case 'theory':
-        baseXP += 15;
-        break;
-      case 'video':
-        baseXP += 10;
-        break;
-    }
-    
-    // Streak bonusu (consecutive sessions)
-    if (_completedSessions > 1) {
-      baseXP += (_completedSessions - 1) * 5;
-    }
-    
-    _sessionXP = baseXP;
-  }
-
-  // Günün toplam XP'si
-  int getTodayTotalXP() {
-    final today = DateTime.now();
-    return _completedPomodoros
-        .where((p) => p.completedAt.day == today.day &&
-                     p.completedAt.month == today.month &&
-                     p.completedAt.year == today.year)
-        .fold(0, (sum, p) => sum + p.xpEarned);
-  }
-
-  // Bugün tamamlanan oturumlar
-  List<CompletedPomodoro> getTodayCompletedSessions() {
-    final today = DateTime.now();
-    return _completedPomodoros
-        .where((p) => p.completedAt.day == today.day &&
-                     p.completedAt.month == today.month &&
-                     p.completedAt.year == today.year)
-        .toList();
-  }
-
-  // Çalışma oturumunu tamamla (ProgramProvider ile entegrasyon)
-  void completeCurrentSession(ProgramProvider programProvider) {
-    if (_currentStudySession != null && _currentSessionIndex != -1) {
-      programProvider.completeSession(_currentDay, _currentSessionIndex);
-      
-      // Bonus XP - ders tamamlama bonusu
-      _sessionXP += 30;
-      
-      // ProgramProvider'a XP ekle
-      programProvider.addXP(_sessionXP);
-      
-      notifyListeners();
-    }
-  }
-
-  // Yardımcı metodlar
   void _resetToWorkPhase() {
     _currentPhase = PomodoroPhase.work;
-    _remainingTime = _workDuration;
-    _sessionXP = 0;
+    _remainingTime = 25 * 60;
   }
 
   int _getDurationForPhase(PomodoroPhase phase) {
     switch (phase) {
       case PomodoroPhase.work:
-        return _workDuration;
+        return 25 * 60;
       case PomodoroPhase.shortBreak:
-        return _shortBreakDuration;
+        return 5 * 60;
       case PomodoroPhase.longBreak:
-        return _longBreakDuration;
+        return 15 * 60;
     }
   }
 
-  // Provider'ı temizle
+  PomodoroPhase _getPhaseFromSessionType(String sessionType) {
+    switch (sessionType) {
+      case 'SHORT_BREAK':
+        return PomodoroPhase.shortBreak;
+      case 'LONG_BREAK':
+        return PomodoroPhase.longBreak;
+      default:
+        return PomodoroPhase.work;
+    }
+  }
+
+  void clearError() {
+    _error = null;
+    notifyListeners();
+  }
+
+  // ============================================
+  // Backward compatibility methods for screens
+  // ============================================
+  
+  // For ProgramProvider's StudySession support
+  StudySessionCompat? _currentStudySession;
+  int _currentSessionIndex = -1;
+  String _currentDay = '';
+  int _sessionXP = 0;
+
+  StudySessionCompat? get currentStudySession => _currentStudySession;
+  int get sessionXP => _sessionXP;
+
+  void startStudySession(dynamic session, int sessionIndex, String day) {
+    if (session is StudySessionCompat) {
+      _currentStudySession = session;
+    } else {
+      // Convert from ProgramProvider's StudySession
+      _currentStudySession = StudySessionCompat(
+        subject: session.subject ?? 'Ders',
+        topic: session.topic ?? '',
+        duration: session.duration ?? 25,
+        difficulty: session.difficulty ?? 'Orta',
+        type: session.type ?? 'theory',
+      );
+    }
+    _currentSessionIndex = sessionIndex;
+    _currentDay = day;
+    _resetToWorkPhase();
+    notifyListeners();
+  }
+
+  Map<String, dynamic> getStatistics() {
+    return {
+      'totalPomodoros': _stats?.completedSessions ?? _localCompletedSessions,
+      'totalStudyTime': _stats?.totalMinutesStudied ?? (_localCompletedSessions * 25),
+      'todayXP': _stats?.totalXpEarned ?? 0,
+      'todayPomodoros': _stats?.todaySessions ?? 0,
+      'averageXPPerSession': _stats != null && _stats!.completedSessions > 0
+          ? (_stats!.totalXpEarned / _stats!.completedSessions).round()
+          : 0,
+    };
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
     super.dispose();
   }
+}
 
-  // Mock istatistikler (database olmadığı için)
-  Map<String, dynamic> getStatistics() {
-    return {
-      'totalPomodoros': _completedSessions,
-      'totalStudyTime': _totalStudyTime,
-      'todayXP': getTodayTotalXP(),
-      'todayPomodoros': getTodayCompletedSessions().length,
-      'averageXPPerSession': _completedSessions > 0 
-          ? (_completedPomodoros.fold(0, (sum, p) => sum + p.xpEarned) / _completedSessions).round()
-          : 0,
-    };
-  }
+// Backward compatibility class for StudySession
+class StudySessionCompat {
+  final String subject;
+  final String topic;
+  final int duration;
+  final String difficulty;
+  final String type;
 
-  // Haftalık istatistikler
-  Map<String, int> getWeeklyStats() {
-    final now = DateTime.now();
-    final weekStart = now.subtract(Duration(days: now.weekday - 1));
-    
-    Map<String, int> weekStats = {};
-    for (int i = 0; i < 7; i++) {
-      final day = weekStart.add(Duration(days: i));
-      final dayName = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'][i];
-      
-      final dayPomodoros = _completedPomodoros.where((p) =>
-          p.completedAt.day == day.day &&
-          p.completedAt.month == day.month &&
-          p.completedAt.year == day.year).length;
-      
-      weekStats[dayName] = dayPomodoros;
-    }
-    
-    return weekStats;
-  }
+  StudySessionCompat({
+    required this.subject,
+    required this.topic,
+    required this.duration,
+    required this.difficulty,
+    required this.type,
+  });
 }
 
 enum PomodoroPhase {
   work,
   shortBreak,
   longBreak,
-}
-
-class CompletedPomodoro {
-  final StudySession session;
-  final DateTime completedAt;
-  final int xpEarned;
-
-  CompletedPomodoro({
-    required this.session,
-    required this.completedAt,
-    required this.xpEarned,
-  });
 }
 
 extension PomodoroPhaseExtension on PomodoroPhase {
@@ -301,6 +548,17 @@ extension PomodoroPhaseExtension on PomodoroPhase {
         return 'Kısa Mola';
       case PomodoroPhase.longBreak:
         return 'Uzun Mola';
+    }
+  }
+
+  String get sessionType {
+    switch (this) {
+      case PomodoroPhase.work:
+        return 'STUDY';
+      case PomodoroPhase.shortBreak:
+        return 'SHORT_BREAK';
+      case PomodoroPhase.longBreak:
+        return 'LONG_BREAK';
     }
   }
 

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../models/trial_result.dart';
+import '../models/trial_exam_models.dart';
 import '../providers/trial_provider.dart';
 
 class AddTrialScreen extends StatefulWidget {
-  final TrialResult? existingTrial;
+  final TrialExamDto? existingTrial;
   
   const AddTrialScreen({super.key, this.existingTrial});
 
@@ -15,71 +15,88 @@ class AddTrialScreen extends StatefulWidget {
 class _AddTrialScreenState extends State<AddTrialScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
-  final Map<String, TextEditingController> _scoreControllers = {};
+  final Map<int, Map<String, TextEditingController>> _scoreControllers = {};
   
   String _selectedType = 'TYT';
   DateTime _selectedDate = DateTime.now();
-  
-  List<Subject> get _currentSubjects {
-    return _selectedType == 'TYT' ? Subject.tytSubjects : Subject.aytSubjects;
-  }
+  List<SubjectDto> _subjects = [];
+  bool _isLoading = false;
   
   @override
   void initState() {
     super.initState();
     
+    // Load subjects
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadSubjects();
+    });
+    
     if (widget.existingTrial != null) {
       final trial = widget.existingTrial!;
       _nameController.text = trial.name;
-      _selectedType = trial.type;
-      _selectedDate = trial.date;
-      
-      // Initialize score controllers with existing scores
-      trial.scores.forEach((subject, score) {
-        _scoreControllers[subject] = TextEditingController(text: score.toString());
-      });
+      _selectedType = trial.examType;
+      _selectedDate = trial.examDate;
     }
-    
-    // Initialize controllers for all subjects
-    for (var subject in _currentSubjects) {
-      if (!_scoreControllers.containsKey(subject.name)) {
-        _scoreControllers[subject.name] = TextEditingController();
-      }
+  }
+  
+  Future<void> _loadSubjects() async {
+    final provider = Provider.of<TrialProvider>(context, listen: false);
+    await provider.loadSubjects(examType: _selectedType);
+    setState(() {
+      // API already filters by examType, so use subjects directly
+      _subjects = provider.subjects;
+      _initializeControllers();
+    });
+  }
+  
+  void _initializeControllers() {
+    _scoreControllers.clear();
+    for (var subject in _subjects) {
+      _scoreControllers[subject.id] = {
+        'correct': TextEditingController(),
+        'wrong': TextEditingController(),
+      };
     }
   }
   
   @override
   void dispose() {
     _nameController.dispose();
-    _scoreControllers.values.forEach((controller) => controller.dispose());
+    for (var controllers in _scoreControllers.values) {
+      controllers['correct']?.dispose();
+      controllers['wrong']?.dispose();
+    }
     super.dispose();
   }
   
-  void _updateSubjects() {
-    // Clear existing controllers
-    _scoreControllers.clear();
-    
-    // Initialize new controllers for current type
-    for (var subject in _currentSubjects) {
-      _scoreControllers[subject.name] = TextEditingController();
-    }
-    
-    setState(() {});
+  void _updateSubjects() async {
+    final provider = Provider.of<TrialProvider>(context, listen: false);
+    await provider.loadSubjects(examType: _selectedType);
+    setState(() {
+      // API already filters by examType, so use subjects directly
+      _subjects = provider.subjects;
+      _initializeControllers();
+    });
   }
   
   Future<void> _saveTrial() async {
     if (!_formKey.currentState!.validate()) return;
     
-    final scores = <String, int>{};
+    final subjectScores = <SubjectScoreRequest>[];
     bool hasValidScores = false;
     
-    _scoreControllers.forEach((subject, controller) {
-      if (controller.text.isNotEmpty) {
-        final score = int.tryParse(controller.text);
-        if (score != null && score >= 0) {
-          scores[subject] = score;
-          hasValidScores = true;
-        }
+    _scoreControllers.forEach((subjectId, controllers) {
+      final correct = int.tryParse(controllers['correct']?.text ?? '') ?? 0;
+      final wrong = int.tryParse(controllers['wrong']?.text ?? '') ?? 0;
+      
+      if (correct > 0 || wrong > 0) {
+        subjectScores.add(SubjectScoreRequest(
+          subjectId: subjectId,
+          correctAnswers: correct,
+          wrongAnswers: wrong,
+          emptyAnswers: 0,
+        ));
+        hasValidScores = true;
       }
     });
     
@@ -93,30 +110,47 @@ class _AddTrialScreenState extends State<AddTrialScreen> {
       return;
     }
     
-    final trial = TrialResult(
-      id: widget.existingTrial?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
-      name: _nameController.text,
-      date: _selectedDate,
-      scores: scores,
-      type: _selectedType,
-    );
+    setState(() => _isLoading = true);
     
     final provider = Provider.of<TrialProvider>(context, listen: false);
     
     if (widget.existingTrial != null) {
-      await provider.updateTrial(widget.existingTrial!.id, trial);
+      final request = UpdateTrialExamRequest(
+        name: _nameController.text,
+        examDate: _selectedDate,
+        subjectScores: subjectScores,
+      );
+      await provider.updateTrial(widget.existingTrial!.id, request);
     } else {
-      await provider.addTrial(trial);
+      final request = CreateTrialExamRequest(
+        name: _nameController.text,
+        examType: _selectedType,
+        examDate: _selectedDate,
+        subjectScores: subjectScores,
+      );
+      await provider.createTrial(request);
     }
     
+    setState(() => _isLoading = false);
+    
     if (mounted) {
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(widget.existingTrial != null ? 'Deneme güncellendi' : 'Deneme eklendi'),
-          backgroundColor: const Color(0xFF58CC02),
-        ),
-      );
+      if (provider.error != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(provider.error!),
+            backgroundColor: Colors.red,
+          ),
+        );
+        provider.clearError();
+      } else {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(widget.existingTrial != null ? 'Deneme güncellendi' : 'Deneme eklendi'),
+            backgroundColor: const Color(0xFF58CC02),
+          ),
+        );
+      }
     }
   }
   
@@ -124,55 +158,123 @@ class _AddTrialScreenState extends State<AddTrialScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.grey[50],
-      appBar: AppBar(
-        title: Text(widget.existingTrial != null ? 'Deneme Düzenle' : 'Yeni Deneme Ekle'),
-        backgroundColor: const Color(0xFFCE82FF),
-        foregroundColor: Colors.white,
-        elevation: 0,
-        actions: [
-          TextButton(
-            onPressed: _saveTrial,
-            child: const Text(
-              'Kaydet',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-            ),
+      body: Column(
+        children: [
+          _buildHeader(context),
+          Expanded(
+            child: _buildContent(context),
           ),
         ],
       ),
-      body: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Deneme Bilgileri
-              _buildInfoCard(),
-              const SizedBox(height: 16),
-              
-              // Net Girişi
-              _buildScoreCard(),
-              const SizedBox(height: 24),
-              
-              // Kaydet Butonu
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
+    );
+  }
+
+  Widget _buildHeader(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 48, 16, 20),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFFCE82FF), Color(0xFF9C27B0)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28),
+          ),
+          Expanded(
+            child: Text(
+              widget.existingTrial != null ? 'Deneme Düzenle' : 'Yeni Deneme Ekle',
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          _isLoading
+              ? const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    color: Colors.white,
+                    strokeWidth: 2,
+                  ),
+                )
+              : TextButton(
                   onPressed: _saveTrial,
-                  icon: const Icon(Icons.save),
-                  label: Text(widget.existingTrial != null ? 'Güncelle' : 'Kaydet'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF58CC02),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  child: const Text(
+                    'Kaydet',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
+    return Form(
+      key: _formKey,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Deneme Bilgileri
+            _buildInfoCard(),
+            const SizedBox(height: 16),
+            
+            // Net Girişi
+            _buildScoreCard(),
+            const SizedBox(height: 24),
+            
+            // Kaydet Butonu
+            Container(
+              width: double.infinity,
+              height: 56,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF58CC02), Color(0xFF4CAF50)],
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF58CC02).withOpacity(0.3),
+                    blurRadius: 12,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: ElevatedButton.icon(
+                onPressed: _isLoading ? null : _saveTrial,
+                icon: _isLoading 
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save),
+                label: Text(widget.existingTrial != null ? 'Güncelle' : 'Kaydet'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -235,7 +337,7 @@ class _AddTrialScreenState extends State<AddTrialScreen> {
               DropdownMenuItem(value: 'TYT', child: Text('TYT')),
               DropdownMenuItem(value: 'AYT', child: Text('AYT')),
             ],
-            onChanged: (value) {
+            onChanged: widget.existingTrial != null ? null : (value) {
               if (value != null && value != _selectedType) {
                 setState(() {
                   _selectedType = value;
@@ -301,20 +403,39 @@ class _AddTrialScreenState extends State<AddTrialScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Net Sayıları',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Net Sayıları',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Doğru / Yanlış',
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           
-          // Ders netlerini girme alanları
-          ...(_currentSubjects.map((subject) => _buildSubjectScoreField(subject)).toList()),
+          if (_subjects.isEmpty)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(20),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else
+            ...(_subjects.map((subject) => _buildSubjectScoreField(subject)).toList()),
         ],
       ),
     );
   }
   
-  Widget _buildSubjectScoreField(Subject subject) {
+  Widget _buildSubjectScoreField(SubjectDto subject) {
+    final controllers = _scoreControllers[subject.id];
+    if (controllers == null) return const SizedBox();
+    
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
@@ -332,36 +453,83 @@ class _AddTrialScreenState extends State<AddTrialScreen> {
                 style: TextStyle(
                   color: subject.color,
                   fontWeight: FontWeight.bold,
-                  fontSize: 12,
+                  fontSize: 10,
                 ),
+                textAlign: TextAlign.center,
               ),
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
-            child: TextFormField(
-              controller: _scoreControllers[subject.name],
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: '${subject.name} Net',
-                hintText: '0-${subject.maxQuestions}',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  subject.name,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                 ),
-                suffixText: '/ ${subject.maxQuestions}',
-              ),
-              validator: (value) {
-                if (value != null && value.isNotEmpty) {
-                  final score = int.tryParse(value);
-                  if (score == null) {
-                    return 'Geçerli bir sayı girin';
-                  }
-                  if (score < 0 || score > subject.maxQuestions) {
-                    return '0-${subject.maxQuestions} arasında olmalı';
-                  }
-                }
-                return null;
-              },
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: controllers['correct'],
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: 'D',
+                          hintText: '0',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          isDense: true,
+                        ),
+                        style: const TextStyle(fontSize: 14),
+                        validator: (value) {
+                          if (value != null && value.isNotEmpty) {
+                            final score = int.tryParse(value);
+                            if (score == null || score < 0 || score > subject.maxQuestions) {
+                              return '0-${subject.maxQuestions}';
+                            }
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextFormField(
+                        controller: controllers['wrong'],
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: 'Y',
+                          hintText: '0',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          isDense: true,
+                        ),
+                        style: const TextStyle(fontSize: 14),
+                        validator: (value) {
+                          if (value != null && value.isNotEmpty) {
+                            final score = int.tryParse(value);
+                            if (score == null || score < 0 || score > subject.maxQuestions) {
+                              return '0-${subject.maxQuestions}';
+                            }
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '/${subject.maxQuestions}',
+                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],

@@ -164,20 +164,8 @@ class ProgramProvider extends ChangeNotifier {
     completeSession(todayName, sessionIndex);
   }
 
-  // Günlük streak bilgisi
-  int get currentStreak {
-    // Mock data - gerçekte veritabanından gelecek
-    return 7;
-  }
-
-  // XP bilgisi (Pomodoro'dan güncellenecek)
-  int _totalXP = 3850;
-  int get totalXP => _totalXP;
-  
-  void addXP(int xp) {
-    _totalXP += xp;
-    notifyListeners();
-  }
+  // Not: XP ve streak artık LeaderboardProvider'dan çekilecek
+  // Bu getter'lar geriye uyumluluk için korunuyor ama kullanılmamalı
 
   // Haftalık gelişim
   Map<String, double> get weeklyProgress {

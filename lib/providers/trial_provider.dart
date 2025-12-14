@@ -1,158 +1,364 @@
-import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
-import '../models/trial_result.dart';
+import 'package:flutter/foundation.dart';
+import '../services/api_service.dart';
+import '../models/trial_exam_models.dart';
 
 class TrialProvider extends ChangeNotifier {
-  List<TrialResult> _trials = [];
+  final ApiService _apiService = ApiService();
+  
+  List<TrialExamListItemDto> _trials = [];
+  List<TrialExamDto> _detailedTrials = []; // Detaylı deneme verileri (ders skorları ile)
+  TrialExamStatsDto? _stats;
+  TrialExamDto? _selectedTrial;
+  List<SubjectDto> _subjects = [];
+  
   String? _selectedTrialType = 'TYT';
-  String? _selectedSubject;
+  bool _isLoading = false;
+  String? _error;
   
-  List<TrialResult> get trials => _trials;
+  // Getters
+  List<TrialExamListItemDto> get trials => _trials;
+  List<TrialExamDto> get detailedTrials => _detailedTrials;
+  TrialExamStatsDto? get stats => _stats;
+  TrialExamDto? get selectedTrial => _selectedTrial;
+  List<SubjectDto> get subjects => _subjects;
   String? get selectedTrialType => _selectedTrialType;
-  String? get selectedSubject => _selectedSubject;
+  bool get isLoading => _isLoading;
+  String? get error => _error;
   
-  List<TrialResult> get filteredTrials {
+  List<TrialExamListItemDto> get filteredTrials {
     if (_selectedTrialType == null) return _trials;
-    return _trials.where((trial) => trial.type == _selectedTrialType).toList();
+    return _trials.where((trial) => trial.examType == _selectedTrialType).toList();
   }
   
-  List<TrialResult> get sortedTrials {
+  List<TrialExamListItemDto> get sortedTrials {
     final filtered = filteredTrials;
-    filtered.sort((a, b) => b.date.compareTo(a.date));
+    filtered.sort((a, b) => b.examDate.compareTo(a.examDate));
     return filtered;
   }
   
-  // Get trial data for specific subject over time
-  List<MapEntry<DateTime, int>> getSubjectProgress(String subject) {
-    return filteredTrials
-        .where((trial) => trial.scores.containsKey(subject))
-        .map((trial) => MapEntry(trial.date, trial.scores[subject]!))
-        .toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-  }
-  
-  // Get total score progress over time
-  List<MapEntry<DateTime, int>> getTotalProgress() {
-    return filteredTrials
-        .map((trial) => MapEntry(trial.date, trial.totalScore))
-        .toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-  }
-  
-  // Get average scores by subject
-  Map<String, double> getAverageScores() {
-    if (filteredTrials.isEmpty) return {};
-    
-    Map<String, List<int>> subjectScores = {};
-    
-    for (var trial in filteredTrials) {
-      trial.scores.forEach((subject, score) {
-        subjectScores.putIfAbsent(subject, () => []).add(score);
-      });
-    }
-    
-    Map<String, double> averages = {};
-    subjectScores.forEach((subject, scores) {
-      averages[subject] = scores.reduce((a, b) => a + b) / scores.length;
-    });
-    
-    return averages;
+  List<SubjectDto> get filteredSubjects {
+    if (_selectedTrialType == null) return _subjects;
+    return _subjects
+        .where((s) => s.examType == _selectedTrialType || s.examType == 'BOTH')
+        .toList();
   }
   
   void setSelectedTrialType(String? type) {
     _selectedTrialType = type;
     notifyListeners();
+    // Reload data with new filter
+    loadTrials(examType: type);
   }
-  
-  void setSelectedSubject(String? subject) {
-    _selectedSubject = subject;
+
+  /// Denemeleri API'den yükle
+  Future<void> loadTrials({String? examType}) async {
+    _isLoading = true;
+    _error = null;
     notifyListeners();
-  }
-  
-  Future<void> addTrial(TrialResult trial) async {
-    _trials.add(trial);
-    await _saveTrials();
-    notifyListeners();
-  }
-  
-  Future<void> updateTrial(String id, TrialResult updatedTrial) async {
-    final index = _trials.indexWhere((trial) => trial.id == id);
-    if (index != -1) {
-      _trials[index] = updatedTrial;
-      await _saveTrials();
-      notifyListeners();
-    }
-  }
-  
-  Future<void> deleteTrial(String id) async {
-    _trials.removeWhere((trial) => trial.id == id);
-    await _saveTrials();
-    notifyListeners();
-  }
-  
-  Future<void> loadTrials() async {
-    final prefs = await SharedPreferences.getInstance();
-    final trialsJson = prefs.getString('trials');
     
-    if (trialsJson != null) {
-      final trialsList = jsonDecode(trialsJson) as List;
-      _trials = trialsList.map((json) => TrialResult.fromJson(json)).toList();
+    try {
+      final queryParams = <String, String>{};
+      if (examType != null) queryParams['examType'] = examType;
+      
+      final response = await _apiService.get(
+        '/api/TrialExam',
+        queryParams: queryParams.isNotEmpty ? queryParams : null,
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        final listResponse = TrialExamListResponse.fromJson(data);
+        _trials = listResponse.trials;
+        _stats = listResponse.stats;
+        _error = null;
+      } else {
+        _error = 'Denemeler yüklenemedi';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
       notifyListeners();
     }
   }
-  
-  Future<void> _saveTrials() async {
-    final prefs = await SharedPreferences.getInstance();
-    final trialsJson = jsonEncode(_trials.map((trial) => trial.toJson()).toList());
-    await prefs.setString('trials', trialsJson);
-  }
-  
-  // Add some sample data for demonstration
-  Future<void> addSampleData() async {
-    if (_trials.isEmpty) {
-      final sampleTrials = [
-        TrialResult(
-          id: '1',
-          name: 'TYT Deneme 1',
-          date: DateTime.now().subtract(const Duration(days: 21)),
-          type: 'TYT',
-          scores: {
-            'Türkçe': 28,
-            'Matematik': 22,
-            'Fen Bilimleri': 10,
-            'Sosyal Bilimler': 15,
-          },
-        ),
-        TrialResult(
-          id: '2',
-          name: 'TYT Deneme 2',
-          date: DateTime.now().subtract(const Duration(days: 14)),
-          type: 'TYT',
-          scores: {
-            'Türkçe': 30,
-            'Matematik': 25,
-            'Fen Bilimleri': 12,
-            'Sosyal Bilimler': 16,
-          },
-        ),
-        TrialResult(
-          id: '3',
-          name: 'TYT Deneme 3',
-          date: DateTime.now().subtract(const Duration(days: 7)),
-          type: 'TYT',
-          scores: {
-            'Türkçe': 32,
-            'Matematik': 28,
-            'Fen Bilimleri': 14,
-            'Sosyal Bilimler': 18,
-          },
-        ),
-      ];
-      
-      for (var trial in sampleTrials) {
-        await addTrial(trial);
+
+  /// Tüm denemelerin detaylı bilgisini yükle (ders skorları ile)
+  Future<void> loadDetailedTrials() async {
+    if (_trials.isEmpty) return;
+    
+    _detailedTrials = [];
+    
+    for (var trial in _trials) {
+      try {
+        final response = await _apiService.get('/api/TrialExam/${trial.id}');
+        
+        if (_apiService.isSuccess(response)) {
+          final data = jsonDecode(response.body);
+          _detailedTrials.add(TrialExamDto.fromJson(data));
+        }
+      } catch (e) {
+        // Continue with next trial
       }
     }
+    
+    // Sort by date (oldest first for charts)
+    _detailedTrials.sort((a, b) => a.examDate.compareTo(b.examDate));
+    notifyListeners();
+  }
+
+  /// Ders bazlı net gelişimini getir
+  Map<String, List<MapEntry<DateTime, double>>> getSubjectNetProgress() {
+    final Map<String, List<MapEntry<DateTime, double>>> result = {};
+    
+    for (var trial in _detailedTrials) {
+      for (var score in trial.subjectScores) {
+        if (!result.containsKey(score.subjectName)) {
+          result[score.subjectName] = [];
+        }
+        result[score.subjectName]!.add(MapEntry(trial.examDate, score.netScore));
+      }
+    }
+    
+    return result;
+  }
+
+  /// Ders bazlı ortalama netler
+  Map<String, double> getSubjectAverages() {
+    final Map<String, List<double>> subjectNets = {};
+    
+    for (var trial in _detailedTrials) {
+      for (var score in trial.subjectScores) {
+        if (!subjectNets.containsKey(score.subjectName)) {
+          subjectNets[score.subjectName] = [];
+        }
+        subjectNets[score.subjectName]!.add(score.netScore);
+      }
+    }
+    
+    final Map<String, double> averages = {};
+    subjectNets.forEach((subject, nets) {
+      if (nets.isNotEmpty) {
+        averages[subject] = nets.reduce((a, b) => a + b) / nets.length;
+      }
+    });
+    
+    return averages;
+  }
+  
+  /// Deneme detayını getir
+  Future<TrialExamDto?> getTrialById(int id) async {
+    _isLoading = true;
+    notifyListeners();
+    
+    try {
+      final response = await _apiService.get('/api/TrialExam/$id');
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        _selectedTrial = TrialExamDto.fromJson(data);
+        return _selectedTrial;
+      }
+    } catch (e) {
+      _error = 'Deneme detayı alınamadı: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Yeni deneme oluştur
+  Future<TrialExamDto?> createTrial(CreateTrialExamRequest request) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    
+    try {
+      final response = await _apiService.post(
+        '/api/TrialExam',
+        request.toJson(),
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        final newTrial = TrialExamDto.fromJson(data);
+        
+        // Reload the list to get updated stats
+        await loadTrials(examType: _selectedTrialType);
+        
+        return newTrial;
+      } else {
+        final errorData = jsonDecode(response.body);
+        _error = errorData['message'] ?? 'Deneme oluşturulamadı';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Deneme güncelle
+  Future<TrialExamDto?> updateTrial(int id, UpdateTrialExamRequest request) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    
+    try {
+      final response = await _apiService.put(
+        '/api/TrialExam/$id',
+        request.toJson(),
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        final updatedTrial = TrialExamDto.fromJson(data);
+        
+        // Reload the list
+        await loadTrials(examType: _selectedTrialType);
+        
+        return updatedTrial;
+      } else {
+        final errorData = jsonDecode(response.body);
+        _error = errorData['message'] ?? 'Deneme güncellenemedi';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Deneme sil
+  Future<bool> deleteTrial(int id) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    
+    try {
+      final response = await _apiService.delete('/api/TrialExam/$id');
+      
+      if (_apiService.isSuccess(response)) {
+        // Reload the list
+        await loadTrials(examType: _selectedTrialType);
+        return true;
+      } else {
+        final errorData = jsonDecode(response.body);
+        _error = errorData['message'] ?? 'Deneme silinemedi';
+      }
+    } catch (e) {
+      _error = 'Bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return false;
+  }
+
+  /// Deneme istatistiklerini getir
+  Future<TrialExamStatsDto?> getStats({String? examType}) async {
+    try {
+      final queryParams = <String, String>{};
+      if (examType != null) queryParams['examType'] = examType;
+      
+      final response = await _apiService.get(
+        '/api/TrialExam/stats',
+        queryParams: queryParams.isNotEmpty ? queryParams : null,
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        _stats = TrialExamStatsDto.fromJson(data);
+        notifyListeners();
+        return _stats;
+      }
+    } catch (e) {
+      _error = 'İstatistikler alınamadı: ${e.toString()}';
+    }
+    return null;
+  }
+
+  /// Dersleri API'den yükle
+  Future<void> loadSubjects({String? examType}) async {
+    try {
+      final queryParams = <String, String>{};
+      if (examType != null) queryParams['examType'] = examType;
+      
+      final response = await _apiService.get(
+        '/api/Subject',
+        queryParams: queryParams.isNotEmpty ? queryParams : null,
+      );
+      
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body) as List;
+        _subjects = data.map((s) => SubjectDto.fromJson(s)).toList();
+        notifyListeners();
+      }
+    } catch (e) {
+      print('Dersler yüklenemedi: $e');
+    }
+  }
+
+  /// Varsayılan dersleri oluştur (seed)
+  Future<bool> seedSubjects() async {
+    try {
+      final response = await _apiService.post('/api/Subject/seed', {});
+      
+      if (_apiService.isSuccess(response)) {
+        await loadSubjects();
+        return true;
+      }
+    } catch (e) {
+      _error = 'Dersler oluşturulamadı: ${e.toString()}';
+    }
+    return false;
+  }
+
+  // Helper methods for chart data
+  List<MapEntry<DateTime, double>> getTotalNetProgress() {
+    return _trials
+        .map((trial) => MapEntry(trial.examDate, trial.totalNet))
+        .toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+  }
+
+  // Clear error
+  void clearError() {
+    _error = null;
+    notifyListeners();
+  }
+
+  // ============================================
+  // Backward compatibility methods for screens
+  // ============================================
+
+  /// For charts: Get total progress over time (int version)
+  List<MapEntry<DateTime, int>> getTotalProgress() {
+    return _trials
+        .map((trial) => MapEntry(trial.examDate, trial.totalNet.round()))
+        .toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+  }
+
+  /// For charts: Get subject progress over time
+  List<MapEntry<DateTime, int>> getSubjectProgress(String subject) {
+    // Since we now store SubjectScores, we need to handle this differently
+    // For now, return empty - would need full trial details
+    return [];
+  }
+
+  /// For analysis: Get average scores by subject
+  Map<String, double> getAverageScores() {
+    // Would need to load detailed trial data with subject scores
+    // For now, return a simple calculation based on total net
+    if (_trials.isEmpty) return {};
+    
+    final avgNet = _trials.map((t) => t.totalNet).reduce((a, b) => a + b) / _trials.length;
+    return {'Ortalama Net': avgNet};
   }
 }

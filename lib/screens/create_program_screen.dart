@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
 class CreateProgramScreen extends StatefulWidget {
   const CreateProgramScreen({super.key});
@@ -7,11 +8,15 @@ class CreateProgramScreen extends StatefulWidget {
   State<CreateProgramScreen> createState() => _CreateProgramScreenState();
 }
 
-class _CreateProgramScreenState extends State<CreateProgramScreen> {
+class _CreateProgramScreenState extends State<CreateProgramScreen> 
+    with SingleTickerProviderStateMixin {
   int currentStep = 0;
   List<List<int>> selectedHours = List.generate(7, (index) => <int>[]);
   List<String> selectedSubjects = [];
   Map<String, List<String>> selectedTopics = {};
+  
+  late AnimationController _animationController;
+  late Animation<double> _fadeAnimation;
 
   final List<String> weekDays = [
     'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'
@@ -35,46 +40,143 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
     'Edebiyat': ['Divan Edebiyatı', 'Tanzimat', 'Servet-i Fünun', 'Cumhuriyet Dönemi', 'Çağdaş Edebiyat'],
   };
 
+  final List<_StepInfo> _steps = const [
+    _StepInfo(
+      title: 'Zaman',
+      icon: Icons.schedule_rounded,
+      gradient: AppTheme.blueGradient,
+    ),
+    _StepInfo(
+      title: 'Dersler',
+      icon: Icons.book_rounded,
+      gradient: AppTheme.orangeGradient,
+    ),
+    _StepInfo(
+      title: 'Konular',
+      icon: Icons.topic_rounded,
+      gradient: AppTheme.purpleGradient,
+    ),
+    _StepInfo(
+      title: 'Oluştur',
+      icon: Icons.auto_awesome_rounded,
+      gradient: AppTheme.greenGradient,
+    ),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(
+      duration: const Duration(milliseconds: 500),
+      vsync: this,
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _animationController,
+      curve: Curves.easeOut,
+    );
+    _animationController.forward();
+  }
+
+  @override
+  void dispose() {
+    _animationController.dispose();
+    super.dispose();
+  }
+
+  void _animateStepChange() {
+    _animationController.reset();
+    _animationController.forward();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(),
-            _buildStepIndicator(),
-            Expanded(
+      backgroundColor: AppTheme.surfaceLight,
+      body: Column(
+        children: [
+          _buildHeader(),
+          _buildStepIndicator(),
+          Expanded(
+            child: FadeTransition(
+              opacity: _fadeAnimation,
               child: _buildCurrentStep(),
             ),
-            _buildNavigationButtons(),
-          ],
-        ),
+          ),
+          _buildNavigationButtons(),
+        ],
       ),
     );
   }
 
   Widget _buildHeader() {
+    final currentStepInfo = _steps[currentStep];
+    
     return Container(
-      padding: const EdgeInsets.all(16),
-      child: Row(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(8, 50, 16, 20),
+      decoration: BoxDecoration(
+        gradient: currentStepInfo.gradient,
+        boxShadow: AppTheme.glowShadow(
+          currentStep == 0 ? AppTheme.accentBlue :
+          currentStep == 1 ? AppTheme.accentOrange :
+          currentStep == 2 ? AppTheme.accentPurple : AppTheme.accentGreen,
+        ),
+      ),
+      child: Stack(
         children: [
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.arrow_back, color: Color(0xFF0A2342)),
-          ),
-          const Expanded(
-            child: Text(
-              'Program Oluştur',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF0A2342),
+          // Decorative circles
+          Positioned(
+            top: -40,
+            right: -40,
+            child: Container(
+              width: 150,
+              height: 150,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withOpacity(0.1),
               ),
-              textAlign: TextAlign.center,
             ),
           ),
-          const SizedBox(width: 48), // AppBar balance
+          Positioned(
+            bottom: -20,
+            left: -20,
+            child: Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withOpacity(0.05),
+              ),
+            ),
+          ),
+          // Content
+          Row(
+            children: [
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 28),
+              ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      'Program Oluştur',
+                      style: AppTheme.heading2.copyWith(color: Colors.white),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Adım ${currentStep + 1}/4 - ${currentStepInfo.title}',
+                      style: AppTheme.bodySmall.copyWith(
+                        color: Colors.white.withOpacity(0.8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 48),
+            ],
+          ),
         ],
       ),
     );
@@ -82,32 +184,49 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
 
   Widget _buildStepIndicator() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      color: AppTheme.cardLight,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       child: Row(
         children: [
           for (int i = 0; i < 4; i++) ...[
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: i <= currentStep ? const Color(0xFF58CC02) : Colors.grey.withOpacity(0.3),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Center(
-                child: Text(
-                  '${i + 1}',
-                  style: TextStyle(
-                    color: i <= currentStep ? Colors.white : Colors.grey,
-                    fontWeight: FontWeight.bold,
-                  ),
+            GestureDetector(
+              onTap: i < currentStep ? () {
+                setState(() {
+                  currentStep = i;
+                  _animateStepChange();
+                });
+              } : null,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  gradient: i <= currentStep ? _steps[i].gradient : null,
+                  color: i > currentStep ? AppTheme.textMuted.withOpacity(0.2) : null,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: i == currentStep ? AppTheme.softShadow : null,
+                ),
+                child: Center(
+                  child: i < currentStep
+                      ? const Icon(Icons.check_rounded, color: Colors.white, size: 20)
+                      : Icon(
+                          _steps[i].icon,
+                          size: 20,
+                          color: i <= currentStep ? Colors.white : AppTheme.textMuted,
+                        ),
                 ),
               ),
             ),
             if (i < 3) 
               Expanded(
                 child: Container(
-                  height: 2,
-                  color: i < currentStep ? const Color(0xFF58CC02) : Colors.grey.withOpacity(0.3),
+                  height: 3,
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    gradient: i < currentStep ? _steps[i].gradient : null,
+                    color: i >= currentStep ? AppTheme.textMuted.withOpacity(0.2) : null,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
           ],
@@ -133,107 +252,116 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
 
   Widget _buildTimeSelectionStep() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Info Card
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(AppTheme.spacingLg),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF1CB0F6), Color(0xFF2196F3)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(16),
+              gradient: AppTheme.blueGradient,
+              borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+              boxShadow: AppTheme.glowShadow(AppTheme.accentBlue),
             ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Icon(Icons.schedule, size: 48, color: Colors.white),
-                SizedBox(height: 16),
-                Text(
-                  'Haftalık Zaman Planın',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                  child: const Icon(Icons.schedule_rounded, size: 32, color: Colors.white),
                 ),
-                SizedBox(height: 8),
-                Text(
-                  'Çalışabileceğin saatleri seç. Her gün için uygun olan saatleri tıkla.',
-                  style: TextStyle(fontSize: 16, color: Colors.white70),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Haftalık Zaman Planın',
+                        style: AppTheme.heading3.copyWith(color: Colors.white),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Çalışabileceğin saatleri seç',
+                        style: AppTheme.bodySmall.copyWith(
+                          color: Colors.white.withOpacity(0.8),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           
+          // Days
           for (int dayIndex = 0; dayIndex < weekDays.length; dayIndex++) ...[
             _buildDayTimeSelector(dayIndex),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ],
+          const SizedBox(height: 80),
         ],
       ),
     );
   }
 
   Widget _buildDayTimeSelector(int dayIndex) {
+    final isExpanded = selectedHours[dayIndex].isNotEmpty;
+    
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withOpacity(0.2)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+      decoration: AppTheme.cardDecoration(
+        borderRadius: AppTheme.radiusMd,
+        shadow: AppTheme.softShadow,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1CB0F6).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  weekDays[dayIndex],
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF1CB0F6),
-                  ),
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '${selectedHours[dayIndex].length} saat seçili',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey[600],
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: isExpanded ? AppTheme.blueGradient : null,
+              color: isExpanded ? null : AppTheme.accentBlue.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(
+              child: Text(
+                weekDays[dayIndex].substring(0, 2),
+                style: AppTheme.bodyMedium.copyWith(
+                  color: isExpanded ? Colors.white : AppTheme.accentBlue,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (int hour = 6; hour <= 23; hour++)
-                _buildHourChip(dayIndex, hour),
-            ],
+          title: Text(
+            weekDays[dayIndex],
+            style: AppTheme.bodyLarge.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AppTheme.textPrimary,
+            ),
           ),
-        ],
+          subtitle: Text(
+            '${selectedHours[dayIndex].length} saat seçili',
+            style: AppTheme.caption.copyWith(color: AppTheme.textSecondary),
+          ),
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (int hour = 6; hour <= 23; hour++)
+                  _buildHourChip(dayIndex, hour),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -251,21 +379,23 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
           }
         });
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF58CC02) : Colors.grey.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(20),
+          gradient: isSelected ? AppTheme.greenGradient : null,
+          color: isSelected ? null : AppTheme.surfaceLight,
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isSelected ? const Color(0xFF58CC02) : Colors.grey.withOpacity(0.3),
+            color: isSelected ? Colors.transparent : AppTheme.textMuted.withOpacity(0.3),
           ),
+          boxShadow: isSelected ? AppTheme.softShadow : null,
         ),
         child: Text(
           '${hour.toString().padLeft(2, '0')}:00',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: isSelected ? Colors.white : Colors.grey[700],
+          style: AppTheme.bodySmall.copyWith(
+            fontWeight: FontWeight.w600,
+            color: isSelected ? Colors.white : AppTheme.textSecondary,
           ),
         ),
       ),
@@ -274,49 +404,59 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
 
   Widget _buildSubjectSelectionStep() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Info Card
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(AppTheme.spacingLg),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFFF9600), Color(0xFFFF6B35)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(16),
+              gradient: AppTheme.orangeGradient,
+              borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+              boxShadow: AppTheme.glowShadow(AppTheme.accentOrange),
             ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Icon(Icons.book, size: 48, color: Colors.white),
-                SizedBox(height: 16),
-                Text(
-                  'Ders Seçimi',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                  child: const Icon(Icons.book_rounded, size: 32, color: Colors.white),
                 ),
-                SizedBox(height: 8),
-                Text(
-                  'Çalışmak istediğin dersleri seç. Birden fazla ders seçebilirsin.',
-                  style: TextStyle(fontSize: 16, color: Colors.white70),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Ders Seçimi',
+                        style: AppTheme.heading3.copyWith(color: Colors.white),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Çalışmak istediğin dersleri seç',
+                        style: AppTheme.bodySmall.copyWith(
+                          color: Colors.white.withOpacity(0.8),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           
+          // Subjects Grid
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
-              childAspectRatio: 3,
+              childAspectRatio: 2.5,
               crossAxisSpacing: 12,
               mainAxisSpacing: 12,
             ),
@@ -325,6 +465,7 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
               return _buildSubjectCard(subjects[index]);
             },
           ),
+          const SizedBox(height: 80),
         ],
       ),
     );
@@ -332,6 +473,8 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
 
   Widget _buildSubjectCard(String subject) {
     bool isSelected = selectedSubjects.contains(subject);
+    final color = _getSubjectColor(subject);
+    
     return GestureDetector(
       onTap: () {
         setState(() {
@@ -343,119 +486,159 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
           }
         });
       },
-      child: Container(
-        padding: const EdgeInsets.all(16),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFFF9600).withOpacity(0.1) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
+          gradient: isSelected ? LinearGradient(
+            colors: [color, color.withOpacity(0.8)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ) : null,
+          color: isSelected ? null : AppTheme.cardLight,
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           border: Border.all(
-            color: isSelected ? const Color(0xFFFF9600) : Colors.grey.withOpacity(0.3),
-            width: 2,
+            color: isSelected ? Colors.transparent : color.withOpacity(0.3),
+            width: 1.5,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          boxShadow: isSelected ? AppTheme.softShadow : null,
         ),
         child: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFFFF9600) : const Color(0xFFFF9600).withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
+                color: isSelected ? Colors.white.withOpacity(0.2) : color.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
                 _getSubjectIcon(subject),
                 size: 20,
-                color: isSelected ? Colors.white : const Color(0xFFFF9600),
+                color: isSelected ? Colors.white : color,
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Text(
                 subject,
-                style: TextStyle(
-                  fontSize: 14,
+                style: AppTheme.bodySmall.copyWith(
                   fontWeight: FontWeight.w600,
-                  color: isSelected ? const Color(0xFFFF9600) : Colors.black,
+                  color: isSelected ? Colors.white : AppTheme.textPrimary,
                 ),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
             if (isSelected)
-              const Icon(
-                Icons.check_circle,
-                color: Color(0xFFFF9600),
-                size: 20,
-              ),
+              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
           ],
         ),
       ),
     );
   }
 
+  Color _getSubjectColor(String subject) {
+    switch (subject) {
+      case 'Matematik': return AppTheme.accentBlue;
+      case 'Türkçe': return const Color(0xFFE91E63);
+      case 'Fizik': return AppTheme.accentPurple;
+      case 'Kimya': return const Color(0xFF00BCD4);
+      case 'Biyoloji': return AppTheme.accentGreen;
+      case 'Tarih': return AppTheme.accentOrange;
+      case 'Coğrafya': return const Color(0xFF795548);
+      case 'Felsefe': return const Color(0xFF607D8B);
+      case 'İngilizce': return const Color(0xFF3F51B5);
+      case 'Edebiyat': return const Color(0xFFF44336);
+      default: return AppTheme.accentPurple;
+    }
+  }
+
   IconData _getSubjectIcon(String subject) {
     switch (subject) {
-      case 'Matematik': return Icons.calculate;
-      case 'Türkçe': return Icons.menu_book;
-      case 'Fizik': return Icons.science;
-      case 'Kimya': return Icons.biotech;
-      case 'Biyoloji': return Icons.nature;
-      case 'Tarih': return Icons.museum;
-      case 'Coğrafya': return Icons.public;
-      case 'Felsefe': return Icons.psychology;
-      case 'İngilizce': return Icons.language;
-      case 'Edebiyat': return Icons.auto_stories;
-      default: return Icons.book;
+      case 'Matematik': return Icons.calculate_rounded;
+      case 'Türkçe': return Icons.menu_book_rounded;
+      case 'Fizik': return Icons.science_rounded;
+      case 'Kimya': return Icons.biotech_rounded;
+      case 'Biyoloji': return Icons.nature_rounded;
+      case 'Tarih': return Icons.museum_rounded;
+      case 'Coğrafya': return Icons.public_rounded;
+      case 'Felsefe': return Icons.psychology_rounded;
+      case 'İngilizce': return Icons.language_rounded;
+      case 'Edebiyat': return Icons.auto_stories_rounded;
+      default: return Icons.book_rounded;
     }
   }
 
   Widget _buildTopicSelectionStep() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Info Card
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(AppTheme.spacingLg),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFCE82FF), Color(0xFF9C27B0)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(16),
+              gradient: AppTheme.purpleGradient,
+              borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+              boxShadow: AppTheme.glowShadow(AppTheme.accentPurple),
             ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Icon(Icons.topic, size: 48, color: Colors.white),
-                SizedBox(height: 16),
-                Text(
-                  'Konu Seçimi',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                  child: const Icon(Icons.topic_rounded, size: 32, color: Colors.white),
                 ),
-                SizedBox(height: 8),
-                Text(
-                  'Her ders için çalışmak istediğin konuları seç.',
-                  style: TextStyle(fontSize: 16, color: Colors.white70),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Konu Seçimi',
+                        style: AppTheme.heading3.copyWith(color: Colors.white),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Her ders için konuları seç',
+                        style: AppTheme.bodySmall.copyWith(
+                          color: Colors.white.withOpacity(0.8),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           
-          for (String subject in selectedSubjects) ...[
-            _buildSubjectTopicSection(subject),
-            const SizedBox(height: 20),
-          ],
+          if (selectedSubjects.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(AppTheme.spacingXl),
+              decoration: AppTheme.cardDecoration(borderRadius: AppTheme.radiusMd),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(Icons.warning_rounded, size: 48, color: AppTheme.accentOrange),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Önce ders seçmelisiniz',
+                      style: AppTheme.bodyMedium.copyWith(color: AppTheme.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            for (String subject in selectedSubjects) ...[
+              _buildSubjectTopicSection(subject),
+              const SizedBox(height: 16),
+            ],
+          const SizedBox(height: 80),
         ],
       ),
     );
@@ -464,69 +647,88 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
   Widget _buildSubjectTopicSection(String subject) {
     List<String> topics = subjectTopics[subject] ?? [];
     List<String> selectedSubjectTopics = selectedTopics[subject] ?? [];
+    final color = _getSubjectColor(subject);
     
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withOpacity(0.2)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+      decoration: AppTheme.cardDecoration(
+        borderRadius: AppTheme.radiusMd,
+        shadow: AppTheme.softShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCE82FF).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  _getSubjectIcon(subject),
-                  size: 20,
-                  color: const Color(0xFFCE82FF),
-                ),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [color.withOpacity(0.1), color.withOpacity(0.05)],
               ),
-              const SizedBox(width: 12),
-              Text(
-                subject,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF0A2342),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(AppTheme.radiusMd)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(_getSubjectIcon(subject), size: 20, color: Colors.white),
                 ),
-              ),
-              const Spacer(),
-              Text(
-                '${selectedSubjectTopics.length}/${topics.length}',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey[600],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        subject,
+                        style: AppTheme.bodyLarge.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '${selectedSubjectTopics.length}/${topics.length} konu seçili',
+                        style: AppTheme.caption.copyWith(color: AppTheme.textSecondary),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      if (selectedSubjectTopics.length == topics.length) {
+                        selectedTopics[subject] = [];
+                      } else {
+                        selectedTopics[subject] = List.from(topics);
+                      }
+                    });
+                  },
+                  child: Text(
+                    selectedSubjectTopics.length == topics.length ? 'Temizle' : 'Tümü',
+                    style: AppTheme.caption.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: topics.map((topic) => _buildTopicChip(subject, topic)).toList(),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: topics.map((topic) => _buildTopicChip(subject, topic, color)).toList(),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildTopicChip(String subject, String topic) {
+  Widget _buildTopicChip(String subject, String topic, Color color) {
     List<String> selectedSubjectTopics = selectedTopics[subject] ?? [];
     bool isSelected = selectedSubjectTopics.contains(topic);
     
@@ -543,21 +745,21 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
           }
         });
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFCE82FF) : Colors.grey.withOpacity(0.1),
+          color: isSelected ? color : color.withOpacity(0.1),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? const Color(0xFFCE82FF) : Colors.grey.withOpacity(0.3),
+            color: isSelected ? color : color.withOpacity(0.3),
           ),
         ),
         child: Text(
           topic,
-          style: TextStyle(
-            fontSize: 14,
+          style: AppTheme.bodySmall.copyWith(
             fontWeight: FontWeight.w500,
-            color: isSelected ? Colors.white : Colors.grey[700],
+            color: isSelected ? Colors.white : color,
           ),
         ),
       ),
@@ -566,116 +768,206 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
 
   Widget _buildAIProgramStep() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
       child: Column(
         children: [
+          // Info Card
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(AppTheme.spacingLg),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF58CC02), Color(0xFF4CAF50)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(16),
+              gradient: AppTheme.greenGradient,
+              borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+              boxShadow: AppTheme.glowShadow(AppTheme.accentGreen),
             ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Icon(Icons.psychology, size: 48, color: Colors.white),
-                SizedBox(height: 16),
-                Text(
-                  'AI Destekli Program',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                  child: const Icon(Icons.auto_awesome_rounded, size: 32, color: Colors.white),
                 ),
-                SizedBox(height: 8),
-                Text(
-                  'Yapay zeka koçun senin için kişiselleştirilmiş bir program hazırlıyor.',
-                  style: TextStyle(fontSize: 16, color: Colors.white70),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'AI Destekli Program',
+                        style: AppTheme.heading3.copyWith(color: Colors.white),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Kişiselleştirilmiş programın hazır!',
+                        style: AppTheme.bodySmall.copyWith(
+                          color: Colors.white.withOpacity(0.8),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 40),
+          const SizedBox(height: 24),
           
-          // Özet bilgiler
+          // Summary Card
           Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.grey.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.grey.withOpacity(0.1)),
+            padding: const EdgeInsets.all(AppTheme.spacingLg),
+            decoration: AppTheme.cardDecoration(
+              borderRadius: AppTheme.radiusXl,
+              shadow: AppTheme.cardShadow,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Program Özeti',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0A2342),
-                  ),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        gradient: AppTheme.purpleGradient,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.summarize_rounded, color: Colors.white, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Program Özeti',
+                      style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 _buildSummaryItem(
-                  'Toplam Saat', 
-                  '${_getTotalSelectedHours()} saat/hafta',
-                  Icons.schedule,
-                  const Color(0xFF1CB0F6),
+                  'Haftalık Süre',
+                  '${_getTotalSelectedHours()} saat',
+                  Icons.schedule_rounded,
+                  AppTheme.accentBlue,
                 ),
-                const SizedBox(height: 12),
+                const Divider(height: 24),
                 _buildSummaryItem(
-                  'Seçilen Dersler', 
+                  'Seçilen Dersler',
                   '${selectedSubjects.length} ders',
-                  Icons.book,
-                  const Color(0xFFFF9600),
+                  Icons.book_rounded,
+                  AppTheme.accentOrange,
                 ),
-                const SizedBox(height: 12),
+                const Divider(height: 24),
                 _buildSummaryItem(
-                  'Toplam Konu', 
+                  'Toplam Konu',
                   '${_getTotalSelectedTopics()} konu',
-                  Icons.topic,
-                  const Color(0xFFCE82FF),
+                  Icons.topic_rounded,
+                  AppTheme.accentPurple,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 40),
+          const SizedBox(height: 24),
           
-          // AI işlem simülasyonu
+          // Selected Subjects
           Container(
-            padding: const EdgeInsets.all(20),
-            child: const Column(
+            padding: const EdgeInsets.all(AppTheme.spacingLg),
+            decoration: AppTheme.cardDecoration(
+              borderRadius: AppTheme.radiusXl,
+              shadow: AppTheme.cardShadow,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                CircularProgressIndicator(
-                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF58CC02)),
-                ),
-                SizedBox(height: 16),
                 Text(
-                  'Programın hazırlanıyor...',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: Color(0xFF0A2342),
+                  'Seçilen Dersler',
+                  style: AppTheme.bodyLarge.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
                   ),
                 ),
-                SizedBox(height: 8),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: selectedSubjects.map((subject) {
+                    final color = _getSubjectColor(subject);
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: color.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: color.withOpacity(0.3)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_getSubjectIcon(subject), size: 16, color: color),
+                          const SizedBox(width: 6),
+                          Text(
+                            subject,
+                            style: AppTheme.caption.copyWith(
+                              color: color,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          
+          // AI Animation
+          Container(
+            padding: const EdgeInsets.all(AppTheme.spacingXl),
+            decoration: AppTheme.cardDecoration(
+              borderRadius: AppTheme.radiusXl,
+            ),
+            child: Column(
+              children: [
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(seconds: 2),
+                  builder: (context, value, child) {
+                    return Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox(
+                          width: 80,
+                          height: 80,
+                          child: CircularProgressIndicator(
+                            value: value,
+                            strokeWidth: 4,
+                            strokeCap: StrokeCap.round,
+                            backgroundColor: AppTheme.accentGreen.withOpacity(0.2),
+                            valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.accentGreen),
+                          ),
+                        ),
+                        Icon(
+                          Icons.psychology_rounded,
+                          size: 36,
+                          color: AppTheme.accentGreen.withOpacity(0.5 + value * 0.5),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 20),
                 Text(
-                  'AI koçun senin için en uygun programı oluşturuyor',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey,
-                  ),
+                  'AI Koçun Hazır! 🎉',
+                  style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Programını oluşturmak için "Oluştur" butonuna bas',
+                  style: AppTheme.bodySmall.copyWith(color: AppTheme.textSecondary),
                   textAlign: TextAlign.center,
                 ),
               ],
             ),
           ),
+          const SizedBox(height: 80),
         ],
       ),
     );
@@ -685,30 +977,25 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
     return Row(
       children: [
         Container(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: color.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(icon, size: 20, color: color),
+          child: Icon(icon, size: 22, color: color),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 14),
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
-              color: Color(0xFF0A2342),
-            ),
+            style: AppTheme.bodyMedium.copyWith(color: AppTheme.textSecondary),
           ),
         ),
         Text(
           value,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
+          style: AppTheme.bodyLarge.copyWith(
             color: color,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ],
@@ -717,59 +1004,92 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
 
   Widget _buildNavigationButtons() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.cardLight,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
-            blurRadius: 8,
-            offset: const Offset(0, -2),
+            blurRadius: 10,
+            offset: const Offset(0, -5),
           ),
         ],
       ),
-      child: Row(
-        children: [
-          if (currentStep > 0)
-            Expanded(
-              child: ElevatedButton(
-                onPressed: () {
-                  setState(() {
-                    currentStep--;
-                  });
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.grey.withOpacity(0.1),
-                  foregroundColor: Colors.grey[700],
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            if (currentStep > 0)
+              Expanded(
+                child: TextButton(
+                  onPressed: () {
+                    setState(() {
+                      currentStep--;
+                      _animateStepChange();
+                    });
+                  },
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                      side: BorderSide(color: AppTheme.textMuted.withOpacity(0.3)),
+                    ),
                   ),
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'Geri',
+                    style: AppTheme.bodyMedium.copyWith(
+                      color: AppTheme.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
-                child: const Text('Geri', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              ),
+            if (currentStep > 0) const SizedBox(width: 12),
+            Expanded(
+              flex: currentStep > 0 ? 2 : 1,
+              child: Container(
+                height: 54,
+                decoration: BoxDecoration(
+                  gradient: _canProceed() ? AppTheme.greenGradient : null,
+                  color: _canProceed() ? null : AppTheme.textMuted.withOpacity(0.3),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  boxShadow: _canProceed() ? AppTheme.glowShadow(AppTheme.accentGreen) : null,
+                ),
+                child: ElevatedButton(
+                  onPressed: _canProceed() ? _handleNext : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        currentStep == 3 ? 'Programı Oluştur' : 'Devam Et',
+                        style: AppTheme.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: _canProceed() ? Colors.white : AppTheme.textMuted,
+                        ),
+                      ),
+                      if (currentStep < 3) ...[
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 20,
+                          color: _canProceed() ? Colors.white : AppTheme.textMuted,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
-          if (currentStep > 0) const SizedBox(width: 12),
-          Expanded(
-            child: ElevatedButton(
-              onPressed: _canProceed() ? _handleNext : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _canProceed() ? const Color(0xFF58CC02) : Colors.grey.withOpacity(0.3),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
-              child: Text(
-                currentStep == 3 ? 'Programı Oluştur' : 'İleri',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -794,25 +1114,29 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
     if (currentStep < 3) {
       setState(() {
         currentStep++;
+        _animateStepChange();
       });
     } else {
-      // Program oluşturma tamamlandı
       _createProgram();
     }
   }
 
   void _createProgram() {
-    // API bağlandığında bu fonksiyon kullanılacak
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Program başarıyla oluşturuldu! Ana sayfaya yönlendiriliyorsunuz...'),
-        backgroundColor: Color(0xFF58CC02),
+      SnackBar(
+        content: const Text('Program başarıyla oluşturuldu! 🎉'),
+        backgroundColor: AppTheme.accentGreen,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+        ),
       ),
     );
     
-    // 2 saniye sonra ana sayfaya dön
     Future.delayed(const Duration(seconds: 2), () {
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     });
   }
 
@@ -823,4 +1147,16 @@ class _CreateProgramScreenState extends State<CreateProgramScreen> {
   int _getTotalSelectedTopics() {
     return selectedTopics.values.fold(0, (sum, topics) => sum + topics.length);
   }
+}
+
+class _StepInfo {
+  final String title;
+  final IconData icon;
+  final LinearGradient gradient;
+
+  const _StepInfo({
+    required this.title,
+    required this.icon,
+    required this.gradient,
+  });
 }

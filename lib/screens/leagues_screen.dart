@@ -1,492 +1,974 @@
 import 'package:flutter/material.dart';
-import 'general_ranking_screen.dart';
-import 'school_league_screen.dart';
-import 'class_league_screen.dart';
+import 'package:provider/provider.dart';
+import '../providers/leaderboard_provider.dart';
+import '../models/league_models.dart';
+import '../theme/app_theme.dart';
 
-class LeaguesScreen extends StatelessWidget {
+class LeaguesScreen extends StatefulWidget {
   const LeaguesScreen({super.key});
+
+  @override
+  State<LeaguesScreen> createState() => _LeaguesScreenState();
+}
+
+class _LeaguesScreenState extends State<LeaguesScreen> with TickerProviderStateMixin {
+  late AnimationController _animationController;
+  late AnimationController _progressController;
+
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(
+      duration: const Duration(milliseconds: 800),
+      vsync: this,
+    )..forward();
+    
+    _progressController = AnimationController(
+      duration: const Duration(milliseconds: 1200),
+      vsync: this,
+    );
+    
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadData();
+    });
+  }
+
+  Future<void> _loadData() async {
+    final provider = Provider.of<LeaderboardProvider>(context, listen: false);
+    await provider.loadLeagueData();
+    _progressController.forward();
+  }
+
+  @override
+  void dispose() {
+    _animationController.dispose();
+    _progressController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[50],
-      body: Column(
-        children: [
-          // Header with gradient (similar to exams screen)
-          _buildHeader(),
-          
-          // Content
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Liga Kartları
-                  _LeagueCard(
-                    title: 'Genel Sıralama',
-                    description: 'Türkiye geneli rekabet',
-                    participants: '125.000',
-                    color: const Color(0xFF58CC02),
-                    icon: Icons.public,
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (context) => const GeneralRankingScreen()),
-                      );
-                    },
+      backgroundColor: AppTheme.surfaceLight,
+      body: FadeTransition(
+        opacity: CurvedAnimation(
+          parent: _animationController,
+          curve: Curves.easeOut,
+        ),
+        child: Consumer<LeaderboardProvider>(
+          builder: (context, provider, child) {
+            return RefreshIndicator(
+              onRefresh: _loadData,
+              color: AppTheme.accentPurple,
+              child: CustomScrollView(
+                slivers: [
+                  _buildHeader(provider),
+                  SliverToBoxAdapter(
+                    child: _buildLeagueSelector(provider),
                   ),
-                  const SizedBox(height: 16),
-                  _LeagueCard(
-                    title: 'Okul Ligi',
-                    description: 'Okulunuzdaki öğrencilerle rekabet',
-                    participants: '450',
-                    color: const Color(0xFF1CB0F6),
-                    icon: Icons.school,
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (context) => const SchoolLeagueScreen()),
-                      );
-                    },
+                  SliverToBoxAdapter(
+                    child: _buildProgressCard(provider),
                   ),
-                  const SizedBox(height: 16),
-                  _LeagueCard(
-                    title: 'Sınıf Ligi',
-                    description: 'Sınıf arkadaşlarınızla rekabet',
-                    participants: '32',
-                    color: const Color(0xFFCE82FF),
-                    icon: Icons.groups,
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (context) => const ClassLeagueScreen()),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 24),
-                  
-                  // Bu Haftanın Liderleri
-                  const Text(
-                    'Bu Haftanın Liderleri',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 16),
-                  _TopPlayersCard(),
-                  const SizedBox(height: 24),
-                  
-                  // Ödüller
-                  const Text(
-                    'Ödüller ve Başarımlar',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(child: _AchievementCard(
-                        title: 'Haftalık Şampiyon',
-                        description: 'En yüksek puan',
-                        icon: Icons.emoji_events,
-                        color: const Color(0xFFFFD700),
-                        isUnlocked: false,
-                      )),
-                      const SizedBox(width: 12),
-                      Expanded(child: _AchievementCard(
-                        title: 'Güçlü Rakip',
-                        description: '5 gün streak',
-                        icon: Icons.local_fire_department,
-                        color: const Color(0xFFFF9600),
-                        isUnlocked: true,
-                      )),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(child: _AchievementCard(
-                        title: 'Hızlı Yükseliş',
-                        description: '100 sıra atlama',
-                        icon: Icons.trending_up,
-                        color: const Color(0xFF58CC02),
-                        isUnlocked: false,
-                      )),
-                      const SizedBox(width: 12),
-                      Expanded(child: _AchievementCard(
-                        title: 'Takım Oyuncusu',
-                        description: 'Okul liginde 1.',
-                        icon: Icons.groups,
-                        color: const Color(0xFF1CB0F6),
-                        isUnlocked: true,
-                      )),
-                    ],
-                  ),
+                  _buildLeaderboardList(provider),
                 ],
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 48, 16, 20),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFFFF9600), Color(0xFFFF5722)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+            );
+          },
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Ligler ve Rekabet',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
+    );
+  }
+
+  Widget _buildHeader(LeaderboardProvider provider) {
+    final userLeague = provider.userLeague;
+    final leagueName = userLeague?.currentLeague.name ?? 'Bronz';
+    final leagueColor = Color(userLeague?.currentLeague.colorValue ?? 0xFFCD7F32);
+    
+    return SliverAppBar(
+      expandedHeight: 240,
+      floating: false,
+      pinned: true,
+      backgroundColor: leagueColor,
+      flexibleSpace: FlexibleSpaceBar(
+        background: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                leagueColor,
+                leagueColor.withOpacity(0.7),
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'Bu hafta 1.250. sıradasın',
-            style: TextStyle(fontSize: 16, color: Colors.white70),
-          ),
-          const SizedBox(height: 16),
-          Row(
+          child: Stack(
             children: [
-              Expanded(child: _StatCard(
-                icon: Icons.emoji_events, 
-                label: 'Sıralama', 
-                value: '1.250'
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: _StatCard(
-                icon: Icons.trending_up, 
-                label: 'Yükseliş', 
-                value: '+45'
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: _StatCard(
-                icon: Icons.local_fire_department, 
-                label: 'Seri', 
-                value: '7'
-              )),
+              // Dekoratif elementler
+              Positioned(
+                top: -60,
+                right: -60,
+                child: Container(
+                  width: 200,
+                  height: 200,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withOpacity(0.1),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: 20,
+                left: -30,
+                child: Container(
+                  width: 100,
+                  height: 100,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withOpacity(0.05),
+                  ),
+                ),
+              ),
+              // İçerik
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppTheme.spacingMd),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$leagueName Ligi ${_getLeagueEmoji(leagueName)}',
+                                style: AppTheme.heading1.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'XP kazanarak üst liglere yüksel!',
+                                style: AppTheme.bodyMedium.copyWith(
+                                  color: Colors.white.withOpacity(0.9),
+                                ),
+                              ),
+                            ],
+                          ),
+                          _buildLeagueBadge(leagueName, leagueColor),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _GlassStatCard(
+                              icon: Icons.star_rounded,
+                              value: '${provider.totalXp}',
+                              label: 'Toplam XP',
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _GlassStatCard(
+                              icon: Icons.leaderboard_rounded,
+                              value: provider.rankInLeague > 0 
+                                  ? '#${provider.rankInLeague}'
+                                  : '-',
+                              label: 'Lig Sırası',
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _GlassStatCard(
+                              icon: Icons.people_rounded,
+                              value: '${provider.totalUsersInLeague}',
+                              label: 'Kullanıcı',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
-}
 
-// Stat Card from exams screen
-class _StatCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-
-  const _StatCard({required this.icon, required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildLeagueBadge(String leagueName, Color leagueColor) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      width: 60,
+      height: 60,
       decoration: BoxDecoration(
+        shape: BoxShape.circle,
         color: Colors.white.withOpacity(0.2),
-        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: Colors.white.withOpacity(0.4),
+          width: 2,
+        ),
       ),
-      child: Column(
-        children: [
-          Icon(icon, color: Colors.white, size: 20),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 12,
-            ),
-          ),
-        ],
+      child: Center(
+        child: Text(
+          _getLeagueEmoji(leagueName),
+          style: const TextStyle(fontSize: 28),
+        ),
       ),
     );
   }
-}
 
-// Liga kartları
-class _LeagueCard extends StatelessWidget {
-  final String title;
-  final String description;
-  final String participants;
-  final Color color;
-  final IconData icon;
-  final VoidCallback? onTap;
+  String _getLeagueEmoji(String leagueName) {
+    switch (leagueName.toLowerCase()) {
+      case 'bronz':
+        return '🥉';
+      case 'gümüş':
+        return '🥈';
+      case 'altın':
+        return '🥇';
+      case 'platin':
+        return '💎';
+      case 'elmas':
+        return '👑';
+      default:
+        return '🏆';
+    }
+  }
 
-  const _LeagueCard({
-    required this.title,
-    required this.description,
-    required this.participants,
-    required this.color,
-    required this.icon,
-    this.onTap,
-  });
+  Widget _buildLeagueSelector(LeaderboardProvider provider) {
+    final leagues = provider.leagues;
+    final selectedId = provider.selectedLeagueId ?? provider.userLeague?.currentLeague.id;
+    
+    if (leagues.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: AppTheme.spacingMd),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingMd),
+        child: Row(
+          children: leagues.map((league) {
+            final isSelected = league.id == selectedId;
+            final isUserLeague = league.id == provider.userLeague?.currentLeague.id;
+            final leagueColor = Color(league.colorValue);
+            
+            return Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: GestureDetector(
+                onTap: () => provider.selectLeague(league.id),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected 
+                        ? leagueColor 
+                        : leagueColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                    border: Border.all(
+                      color: isSelected 
+                          ? leagueColor 
+                          : leagueColor.withOpacity(0.3),
+                      width: 2,
+                    ),
+                    boxShadow: isSelected ? [
+                      BoxShadow(
+                        color: leagueColor.withOpacity(0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4),
+                      ),
+                    ] : null,
+                  ),
+                  child: Row(
+                    children: [
+                      Text(
+                        _getLeagueEmoji(league.name),
+                        style: const TextStyle(fontSize: 18),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        league.name,
+                        style: AppTheme.bodyMedium.copyWith(
+                          color: isSelected ? Colors.white : leagueColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (isUserLeague && !isSelected) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: leagueColor,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(20),
+  Widget _buildProgressCard(LeaderboardProvider provider) {
+    final userLeague = provider.userLeague;
+    if (userLeague == null) return const SizedBox.shrink();
+    
+    final nextLeague = userLeague.nextLeague;
+    if (nextLeague == null) {
+      // En üst ligde
+      return Container(
+        margin: const EdgeInsets.all(AppTheme.spacingMd),
+        padding: const EdgeInsets.all(AppTheme.spacingMd),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          gradient: LinearGradient(
+            colors: [
+              Color(userLeague.currentLeague.colorValue),
+              Color(userLeague.currentLeague.colorValue).withOpacity(0.7),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         ),
         child: Row(
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Icon(icon, color: color, size: 28),
-            ),
+            const Text('👑', style: TextStyle(fontSize: 40)),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    title,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    'En Üst Ligdesin!',
+                    style: AppTheme.heading3.copyWith(color: Colors.white),
                   ),
-                  const SizedBox(height: 4),
                   Text(
-                    description,
-                    style: const TextStyle(color: Colors.grey, fontSize: 14),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '$participants katılımcı',
-                    style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold),
+                    'Tebrikler! Elmas Ligi\'nin en iyi oyuncularından birisin.',
+                    style: AppTheme.bodySmall.copyWith(
+                      color: Colors.white.withOpacity(0.9),
+                    ),
                   ),
                 ],
               ),
             ),
-            Icon(Icons.arrow_forward_ios, color: Colors.grey, size: 16),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// Bu haftanın liderleri kartı
-class _TopPlayersCard extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
+      );
+    }
+    
+    final currentColor = Color(userLeague.currentLeague.colorValue);
+    final nextColor = Color(nextLeague.colorValue);
+    
     return Container(
-      padding: const EdgeInsets.all(20),
+      margin: const EdgeInsets.all(AppTheme.spacingMd),
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: AppTheme.cardLight,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        boxShadow: AppTheme.softShadow,
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _PlayerRankItem(rank: 1, name: 'Ahmet Y.', score: '2.850', isMe: false),
-          const SizedBox(height: 12),
-          _PlayerRankItem(rank: 2, name: 'Zeynep K.', score: '2.720', isMe: false),
-          const SizedBox(height: 12),
-          _PlayerRankItem(rank: 3, name: 'Mehmet A.', score: '2.650', isMe: false),
-          const Divider(),
-          _PlayerRankItem(rank: 1250, name: 'Sen', score: '1.890', isMe: true),
-        ],
-      ),
-    );
-  }
-}
-
-class _PlayerRankItem extends StatelessWidget {
-  final int rank;
-  final String name;
-  final String score;
-  final bool isMe;
-
-  const _PlayerRankItem({
-    required this.rank,
-    required this.name,
-    required this.score,
-    required this.isMe,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: isMe 
-                ? const Color(0xFFCE82FF).withOpacity(0.1)
-                : rank <= 3 
-                    ? const Color(0xFFFFD700).withOpacity(0.1)
-                    : Colors.grey.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(8),
+          Row(
+            children: [
+              Text(
+                'Bir Sonraki Lig',
+                style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: nextColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      _getLeagueEmoji(nextLeague.name),
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      nextLeague.name,
+                      style: AppTheme.bodySmall.copyWith(
+                        color: nextColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          child: Center(
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: currentColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _getLeagueEmoji(userLeague.currentLeague.name),
+                  style: const TextStyle(fontSize: 24),
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    children: [
+                      AnimatedBuilder(
+                        animation: _progressController,
+                        builder: (context, child) {
+                          return ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: userLeague.progressPercentage / 100 * 
+                                  _progressController.value,
+                              minHeight: 12,
+                              backgroundColor: AppTheme.surfaceLight,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                currentColor,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${userLeague.xpInCurrentLeague} XP',
+                            style: AppTheme.caption.copyWith(
+                              color: currentColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            '${nextLeague.minXp} XP',
+                            style: AppTheme.caption.copyWith(
+                              color: nextColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: nextColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _getLeagueEmoji(nextLeague.name),
+                  style: const TextStyle(fontSize: 24),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Center(
             child: Text(
-              '$rank',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: isMe 
-                    ? const Color(0xFFCE82FF)
-                    : rank <= 3 
-                        ? const Color(0xFFFFD700)
-                        : Colors.grey,
+              '${userLeague.xpToNextLeague} XP daha kazan!',
+              style: AppTheme.bodySmall.copyWith(
+                color: AppTheme.textSecondary,
+                fontWeight: FontWeight.w500,
               ),
             ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            name,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: isMe ? FontWeight.bold : FontWeight.normal,
-              color: isMe ? const Color(0xFFCE82FF) : Colors.black,
-            ),
-          ),
-        ),
-        Text(
-          '$score XP',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-            color: isMe ? const Color(0xFFCE82FF) : Colors.grey,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// Başarım kartları
-class _AchievementCard extends StatelessWidget {
-  final String title;
-  final String description;
-  final IconData icon;
-  final Color color;
-  final bool isUnlocked;
-
-  const _AchievementCard({
-    required this.title,
-    required this.description,
-    required this.icon,
-    required this.color,
-    required this.isUnlocked,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isUnlocked ? color.withOpacity(0.3) : Colors.grey.withOpacity(0.3),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildLeaderboardList(LeaderboardProvider provider) {
+    if (provider.isLoading) {
+      return const SliverFillRemaining(
+        child: Center(
+          child: CircularProgressIndicator(
+            color: AppTheme.accentPurple,
+          ),
+        ),
+      );
+    }
+    
+    final leaderboard = provider.leagueLeaderboard;
+    if (leaderboard == null || leaderboard.rankings.isEmpty) {
+      return SliverFillRemaining(
+        child: _buildEmptyState(),
+      );
+    }
+    
+    final rankings = leaderboard.rankings;
+    final hasPodium = rankings.length >= 3;
+    
+    return SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (context, index) {
+          // İlk item her zaman podium (eğer 3+ kullanıcı varsa)
+          if (index == 0 && hasPodium) {
+            return _buildPodium(rankings, leaderboard.league);
+          }
+          
+          // Podium varsa, index 1'den sonrası 4. sıradan başlar (rankings[3])
+          // Podium yoksa, direkt rankings[index] kullan
+          final rankingIndex = hasPodium ? index + 2 : index;
+          
+          if (rankingIndex >= rankings.length) {
+            return const SizedBox.shrink();
+          }
+          
+          final item = rankings[rankingIndex];
+          return Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.spacingMd,
+            ),
+            child: _ModernRankCard(
+              rank: item.rank,
+              name: item.fullName,
+              xp: item.totalXp,
+              streak: item.currentStreak,
+              isCurrentUser: item.isCurrentUser,
+              leagueColor: Color(leaderboard.league.colorValue),
+            ),
+          );
+        },
+        // Podium varsa: 1 (podium) + (rankings.length - 3) (4. sıradan sonrakiler)
+        // Podium yoksa: rankings.length
+        childCount: hasPodium 
+            ? 1 + (rankings.length - 3)
+            : rankings.length,
+      ),
+    );
+  }
+
+  Widget _buildPodium(List<LeagueLeaderboardItemDto> rankings, LeagueDto league) {
+    if (rankings.length < 3) return const SizedBox.shrink();
+    
+    final first = rankings[0];
+    final second = rankings[1];
+    final third = rankings[2];
+    final leagueColor = Color(league.colorValue);
+    
+    return Container(
+      margin: const EdgeInsets.all(AppTheme.spacingMd),
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            leagueColor.withOpacity(0.1),
+            leagueColor.withOpacity(0.05),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+      ),
       child: Column(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: isUnlocked 
-                  ? color.withOpacity(0.1)
-                  : Colors.grey.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              icon, 
-              color: isUnlocked ? color : Colors.grey, 
-              size: 24
-            ),
-          ),
-          const SizedBox(height: 8),
           Text(
-            title,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: isUnlocked ? Colors.black : Colors.grey,
-            ),
-            textAlign: TextAlign.center,
+            '🏆 ${league.name} Ligi - Top 3',
+            style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
           ),
-          const SizedBox(height: 4),
-          Text(
-            description,
-            style: TextStyle(
-              fontSize: 12,
-              color: isUnlocked ? Colors.grey : Colors.grey.withOpacity(0.7),
-            ),
-            textAlign: TextAlign.center,
-          ),
-          if (isUnlocked) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(6),
+          const SizedBox(height: AppTheme.spacingMd),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Flexible(
+                child: _PodiumItem(
+                  rank: 2,
+                  name: second.fullName,
+                  xp: second.totalXp,
+                  isCurrentUser: second.isCurrentUser,
+                  height: 80,
+                  color: const Color(0xFFC0C0C0),
+                ),
               ),
-              child: Text(
-                'Kazanıldı!',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: color,
+              Flexible(
+                child: _PodiumItem(
+                  rank: 1,
+                  name: first.fullName,
+                  xp: first.totalXp,
+                  isCurrentUser: first.isCurrentUser,
+                  height: 100,
+                  color: const Color(0xFFFFD700),
+                ),
+              ),
+              Flexible(
+                child: _PodiumItem(
+                  rank: 3,
+                  name: third.fullName,
+                  xp: third.totalXp,
+                  isCurrentUser: third.isCurrentUser,
+                  height: 60,
+                  color: const Color(0xFFCD7F32),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spacingXl),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 100,
+              height: 100,
+              decoration: BoxDecoration(
+                color: AppTheme.accentPurple.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.emoji_events_outlined,
+                size: 50,
+                color: AppTheme.accentPurple,
+              ),
+            ),
+            const SizedBox(height: AppTheme.spacingLg),
+            Text(
+              'Henüz Sıralama Yok',
+              style: AppTheme.heading2.copyWith(color: AppTheme.textPrimary),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Bu ligde henüz kullanıcı bulunmuyor.\nÇalışmaya başla ve bu ligte sıralamada yerini al!',
+              style: AppTheme.bodyMedium.copyWith(color: AppTheme.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppTheme.spacingLg),
+            ElevatedButton.icon(
+              onPressed: _loadData,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Yenile'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.accentPurple,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// Glass Stat Card
+class _GlassStatCard extends StatelessWidget {
+  final IconData icon;
+  final String value;
+  final String label;
+
+  const _GlassStatCard({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: AppTheme.glassDecoration(borderRadius: 16),
+      child: Column(
+        children: [
+          Icon(icon, color: Colors.white, size: 22),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: AppTheme.bodyLarge.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          Text(
+            label,
+            style: AppTheme.caption.copyWith(
+              color: Colors.white.withOpacity(0.8),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Podium Item
+class _PodiumItem extends StatelessWidget {
+  final int rank;
+  final String name;
+  final int xp;
+  final bool isCurrentUser;
+  final double height;
+  final Color color;
+
+  const _PodiumItem({
+    required this.rank,
+    required this.name,
+    required this.xp,
+    required this.isCurrentUser,
+    required this.height,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 90,
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Avatar
+          Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: rank == 1 ? 56 : 46,
+                height: rank == 1 ? 56 : 46,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: color.withOpacity(0.2),
+                  border: Border.all(color: color, width: 3),
+                ),
+                child: Center(
+                  child: Text(
+                    name.isNotEmpty ? name[0].toUpperCase() : '?',
+                    style: AppTheme.heading3.copyWith(
+                      color: color,
+                      fontSize: rank == 1 ? 22 : 18,
+                    ),
+                  ),
+                ),
+              ),
+              if (rank == 1)
+                const Positioned(
+                  top: -12,
+                  child: Text('👑', style: TextStyle(fontSize: 20)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Name
+          Text(
+            name.split(' ').first,
+            style: AppTheme.bodySmall.copyWith(
+              color: isCurrentUser ? AppTheme.accentPurple : AppTheme.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          // XP
+          Text(
+            '$xp XP',
+            style: AppTheme.caption.copyWith(
+              color: AppTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          // Podium
+          Container(
+            height: height,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [color, color.withOpacity(0.7)],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(12),
+              ),
+            ),
+            child: Center(
+              child: Text(
+                '$rank',
+                style: AppTheme.heading2.copyWith(
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Modern Rank Card
+class _ModernRankCard extends StatelessWidget {
+  final int rank;
+  final String name;
+  final int xp;
+  final int streak;
+  final bool isCurrentUser;
+  final Color leagueColor;
+
+  const _ModernRankCard({
+    required this.rank,
+    required this.name,
+    required this.xp,
+    required this.streak,
+    required this.isCurrentUser,
+    required this.leagueColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
+      decoration: BoxDecoration(
+        color: isCurrentUser 
+            ? leagueColor.withOpacity(0.1) 
+            : AppTheme.cardLight,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        border: Border.all(
+          color: isCurrentUser 
+              ? leagueColor.withOpacity(0.3) 
+              : Colors.transparent,
+          width: 2,
+        ),
+        boxShadow: AppTheme.softShadow,
+      ),
+      child: Row(
+        children: [
+          // Rank number
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: isCurrentUser 
+                  ? leagueColor 
+                  : AppTheme.surfaceLight,
+              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+            ),
+            child: Center(
+              child: Text(
+                '$rank',
+                style: AppTheme.bodyLarge.copyWith(
+                  color: isCurrentUser ? Colors.white : AppTheme.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          // User info
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: AppTheme.bodyLarge.copyWith(
+                          color: isCurrentUser 
+                              ? leagueColor 
+                              : AppTheme.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (isCurrentUser)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: leagueColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          'Sen',
+                          style: AppTheme.caption.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (streak > 0) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.local_fire_department_rounded,
+                        size: 14,
+                        color: AppTheme.accentOrange,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$streak gün streak',
+                        style: AppTheme.caption.copyWith(
+                          color: AppTheme.accentOrange,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          // XP
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '$xp',
+                style: AppTheme.heading3.copyWith(
+                  color: isCurrentUser 
+                      ? leagueColor 
+                      : AppTheme.textPrimary,
+                ),
+              ),
+              Text(
+                'XP',
+                style: AppTheme.caption.copyWith(
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
