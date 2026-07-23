@@ -83,28 +83,47 @@ class TrialProvider extends ChangeNotifier {
     }
   }
 
-  /// Tüm denemelerin detaylı bilgisini yükle (ders skorları ile)
+  /// Tüm denemelerin detaylı bilgisini yükle (ders skorları ile, filtrelenmemiş)
   Future<void> loadDetailedTrials() async {
-    if (_trials.isEmpty) return;
-    
-    _detailedTrials = [];
-    
-    for (var trial in _trials) {
-      try {
-        final response = await _apiService.get('/api/TrialExam/${trial.id}');
-        
-        if (_apiService.isSuccess(response)) {
-          final data = jsonDecode(response.body);
-          _detailedTrials.add(TrialExamDto.fromJson(data));
-        }
-      } catch (e) {
-        // Continue with next trial
-      }
-    }
-    
-    // Sort by date (oldest first for charts)
-    _detailedTrials.sort((a, b) => a.examDate.compareTo(b.examDate));
+    _isLoading = true;
+    _error = null;
     notifyListeners();
+    
+    try {
+      // Önce tüm denemelerin listesini (filtresiz) çekiyoruz ki TYT ve AYT verileri eksik kalmasın
+      final response = await _apiService.get('/api/TrialExam');
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body);
+        final listResponse = TrialExamListResponse.fromJson(data);
+        final allTrialsList = listResponse.trials;
+        
+        _detailedTrials = [];
+        
+        // Tüm denemelerin detaylarını çek
+        for (var trial in allTrialsList) {
+          try {
+            final detailResponse = await _apiService.get('/api/TrialExam/${trial.id}');
+            if (_apiService.isSuccess(detailResponse)) {
+              final detailData = jsonDecode(detailResponse.body);
+              _detailedTrials.add(TrialExamDto.fromJson(detailData));
+            }
+          } catch (_) {
+            // Hata durumunda diğer denemeleri çekmeye devam et
+          }
+        }
+        
+        // Tarihe göre sırala (grafikler için eskiden yeniye)
+        _detailedTrials.sort((a, b) => a.examDate.compareTo(b.examDate));
+        _error = null;
+      } else {
+        _error = 'Deneme detayları yüklenemedi';
+      }
+    } catch (e) {
+      _error = 'Detaylar yüklenirken bağlantı hatası: ${e.toString()}';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
   /// Ders bazlı net gelişimini getir
@@ -186,6 +205,7 @@ class TrialProvider extends ChangeNotifier {
         
         // Reload the list to get updated stats
         await loadTrials(examType: _selectedTrialType);
+        await loadDetailedTrials();
         
         return newTrial;
       } else {
@@ -219,6 +239,7 @@ class TrialProvider extends ChangeNotifier {
         
         // Reload the list
         await loadTrials(examType: _selectedTrialType);
+        await loadDetailedTrials();
         
         return updatedTrial;
       } else {
@@ -246,6 +267,7 @@ class TrialProvider extends ChangeNotifier {
       if (_apiService.isSuccess(response)) {
         // Reload the list
         await loadTrials(examType: _selectedTrialType);
+        await loadDetailedTrials();
         return true;
       } else {
         final errorData = jsonDecode(response.body);

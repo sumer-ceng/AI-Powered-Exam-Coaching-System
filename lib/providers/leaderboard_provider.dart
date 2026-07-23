@@ -171,8 +171,10 @@ class LeaderboardProvider extends ChangeNotifier {
       );
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body) as List;
-        _xpHistory = data.map((x) => XpTransactionDto.fromJson(x)).toList();
+        final dynamic data = jsonDecode(response.body);
+        if (data is List) {
+          _xpHistory = data.map((x) => XpTransactionDto.fromJson(x)).toList();
+        }
       }
     } catch (e) {
       print('XP geçmişi yüklenemedi: $e');
@@ -191,8 +193,10 @@ class LeaderboardProvider extends ChangeNotifier {
       final response = await _apiService.get('/api/Leaderboard/xp/summary');
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body);
-        _xpSummary = UserXpSummaryDto.fromJson(data);
+        final dynamic data = jsonDecode(response.body);
+        if (data is Map<String, dynamic>) {
+          _xpSummary = UserXpSummaryDto.fromJson(data);
+        }
       }
     } catch (e) {
       print('XP özeti yüklenemedi: $e');
@@ -217,7 +221,16 @@ class LeaderboardProvider extends ChangeNotifier {
   int? get userGradeRank => _xpSummary?.gradeRank?.rank;
   
   /// Toplam XP
-  int get totalXp => _userLeague?.totalXp ?? _xpSummary?.totalXp ?? 0;
+  int get totalXp {
+    if (_userLeague != null && _userLeague!.totalXp > 0) {
+      return _userLeague!.totalXp;
+    }
+    if (_xpSummary != null && _xpSummary!.totalXp > 0) {
+      return _xpSummary!.totalXp;
+    }
+    return 0;
+  }
+
   int get todayXp => _xpSummary?.todayXp ?? 0;
   int get weekXp => _xpSummary?.weekXp ?? 0;
   int get currentStreak => _xpSummary?.currentStreak ?? 0;
@@ -230,11 +243,12 @@ class LeaderboardProvider extends ChangeNotifier {
       final response = await _apiService.get('/api/League');
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body) as List;
-        _leagues = data.map((l) => LeagueDto.fromJson(l)).toList();
-        // Sıralamaya göre sırala
-        _leagues.sort((a, b) => a.rankOrder.compareTo(b.rankOrder));
-        notifyListeners();
+        final dynamic data = jsonDecode(response.body);
+        if (data is List) {
+          _leagues = data.map((l) => LeagueDto.fromJson(l)).toList();
+          _leagues.sort((a, b) => a.rankOrder.compareTo(b.rankOrder));
+          notifyListeners();
+        }
       }
     } catch (e) {
       print('Ligler yüklenemedi: $e');
@@ -251,11 +265,17 @@ class LeaderboardProvider extends ChangeNotifier {
       final response = await _apiService.get('/api/League/my-league');
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body);
-        _userLeague = UserLeagueDto.fromJson(data);
+        final dynamic data = jsonDecode(response.body);
+        if (data is Map<String, dynamic>) {
+          _userLeague = UserLeagueDto.fromJson(data);
+        }
       } else {
-        final errorData = jsonDecode(response.body);
-        _error = errorData['message'] ?? 'Lig bilgisi yüklenemedi';
+        try {
+          final errorData = jsonDecode(response.body);
+          _error = errorData['message'] ?? 'Lig bilgisi yüklenemedi';
+        } catch (_) {
+          _error = 'Lig bilgisi yüklenemedi';
+        }
       }
     } catch (e) {
       _error = 'Bağlantı hatası: ${e.toString()}';
@@ -271,9 +291,11 @@ class LeaderboardProvider extends ChangeNotifier {
       final response = await _apiService.get('/api/League/overview');
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body);
-        _leaguesOverview = AllLeaguesOverviewDto.fromJson(data);
-        notifyListeners();
+        final dynamic data = jsonDecode(response.body);
+        if (data is Map<String, dynamic>) {
+          _leaguesOverview = AllLeaguesOverviewDto.fromJson(data);
+          notifyListeners();
+        }
       }
     } catch (e) {
       print('Lig genel görünümü yüklenemedi: $e');
@@ -286,9 +308,11 @@ class LeaderboardProvider extends ChangeNotifier {
       final response = await _apiService.get('/api/League/my-history');
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body) as List;
-        _leagueHistory = data.map((h) => UserLeagueHistoryDto.fromJson(h)).toList();
-        notifyListeners();
+        final dynamic data = jsonDecode(response.body);
+        if (data is List) {
+          _leagueHistory = data.map((h) => UserLeagueHistoryDto.fromJson(h)).toList();
+          notifyListeners();
+        }
       }
     } catch (e) {
       print('Lig geçmişi yüklenemedi: $e');
@@ -309,11 +333,17 @@ class LeaderboardProvider extends ChangeNotifier {
       );
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body);
-        _leagueLeaderboard = LeagueLeaderboardDto.fromJson(data);
+        final dynamic data = jsonDecode(response.body);
+        if (data is Map<String, dynamic>) {
+          _leagueLeaderboard = LeagueLeaderboardDto.fromJson(data);
+        }
       } else {
-        final errorData = jsonDecode(response.body);
-        _error = errorData['message'] ?? 'Lig sıralaması yüklenemedi';
+        try {
+          final errorData = jsonDecode(response.body);
+          _error = errorData['message'] ?? 'Lig sıralaması yüklenemedi';
+        } catch (_) {
+          _error = 'Lig sıralaması yüklenemedi';
+        }
       }
     } catch (e) {
       _error = 'Bağlantı hatası: ${e.toString()}';
@@ -336,12 +366,18 @@ class LeaderboardProvider extends ChangeNotifier {
       );
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body);
-        _leagueLeaderboard = LeagueLeaderboardDto.fromJson(data);
-        _selectedLeagueId = _leagueLeaderboard?.league.id;
+        final dynamic data = jsonDecode(response.body);
+        if (data is Map<String, dynamic>) {
+          _leagueLeaderboard = LeagueLeaderboardDto.fromJson(data);
+          _selectedLeagueId = _leagueLeaderboard?.league.id;
+        }
       } else {
-        final errorData = jsonDecode(response.body);
-        _error = errorData['message'] ?? 'Lig sıralaması yüklenemedi';
+        try {
+          final errorData = jsonDecode(response.body);
+          _error = errorData['message'] ?? 'Lig sıralaması yüklenemedi';
+        } catch (_) {
+          _error = 'Lig sıralaması yüklenemedi';
+        }
       }
     } catch (e) {
       _error = 'Bağlantı hatası: ${e.toString()}';
@@ -357,15 +393,16 @@ class LeaderboardProvider extends ChangeNotifier {
       final response = await _apiService.post('/api/League/check-update', {});
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body);
-        final result = LeagueChangeDto.fromJson(data);
-        
-        // Lig değiştiyse kullanıcı lig bilgisini yenile
-        if (result.hasChanged) {
-          await loadUserLeague();
+        final dynamic data = jsonDecode(response.body);
+        if (data is Map<String, dynamic>) {
+          final result = LeagueChangeDto.fromJson(data);
+          
+          if (result.hasChanged) {
+            await loadUserLeague();
+          }
+          
+          return result;
         }
-        
-        return result;
       }
     } catch (e) {
       print('Lig güncelleme kontrolü başarısız: $e');
@@ -376,22 +413,73 @@ class LeaderboardProvider extends ChangeNotifier {
   /// Yeni lig sistemi için tüm verileri yükle
   Future<void> loadLeagueData() async {
     _isLoading = true;
+    _error = null;
     notifyListeners();
     
-    await Future.wait([
-      loadLeagues(),
-      loadUserLeague(),
-      loadLeaguesOverview(),
-      loadXpSummary(),
-    ]);
-    
-    // Kullanıcının liginin sıralamasını yükle
-    if (_userLeague != null) {
-      await loadLeagueLeaderboard(_userLeague!.currentLeague.id);
+    try {
+      await Future.wait([
+        _apiService.get('/api/League').then((response) {
+          if (_apiService.isSuccess(response)) {
+            final dynamic data = jsonDecode(response.body);
+            if (data is List) {
+              _leagues = data.map((l) => LeagueDto.fromJson(l)).toList();
+              _leagues.sort((a, b) => a.rankOrder.compareTo(b.rankOrder));
+            }
+          }
+        }).catchError((e) {
+          print('League API error: $e');
+        }),
+        _apiService.get('/api/League/my-league').then((response) {
+          if (_apiService.isSuccess(response)) {
+            final dynamic data = jsonDecode(response.body);
+            if (data is Map<String, dynamic>) {
+              _userLeague = UserLeagueDto.fromJson(data);
+            }
+          }
+        }).catchError((e) {
+          print('My-League API error: $e');
+        }),
+        _apiService.get('/api/League/overview').then((response) {
+          if (_apiService.isSuccess(response)) {
+            final dynamic data = jsonDecode(response.body);
+            if (data is Map<String, dynamic>) {
+              _leaguesOverview = AllLeaguesOverviewDto.fromJson(data);
+            }
+          }
+        }).catchError((e) {
+          print('Overview API error: $e');
+        }),
+        _apiService.get('/api/Leaderboard/xp/summary').then((response) {
+          if (_apiService.isSuccess(response)) {
+            final dynamic data = jsonDecode(response.body);
+            if (data is Map<String, dynamic>) {
+              _xpSummary = UserXpSummaryDto.fromJson(data);
+            }
+          }
+        }).catchError((e) {
+          print('XP Summary API error: $e');
+        }),
+      ]);
+      
+      if (_userLeague != null && _userLeague!.currentLeague.id > 0) {
+        final response = await _apiService.get(
+          '/api/League/${_userLeague!.currentLeague.id}/leaderboard',
+          queryParams: {'limit': '100'},
+        );
+        if (_apiService.isSuccess(response)) {
+          final dynamic data = jsonDecode(response.body);
+          if (data is Map<String, dynamic>) {
+            _leagueLeaderboard = LeagueLeaderboardDto.fromJson(data);
+            _selectedLeagueId = _leagueLeaderboard?.league.id;
+          }
+        }
+      }
+    } catch (e) {
+      _error = 'Lig verileri yüklenemedi: $e';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-    
-    _isLoading = false;
-    notifyListeners();
   }
 
   /// Seçili ligi değiştir

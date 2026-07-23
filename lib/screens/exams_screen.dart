@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'dart:math' as math;
 import '../providers/trial_provider.dart';
+import '../providers/auth_provider.dart';
 import '../models/trial_exam_models.dart';
 import '../theme/app_theme.dart';
 import 'add_trial_screen.dart';
+import 'official_exams_screen.dart';
+import '../models/ml_prediction.dart';
+import '../services/ml_prediction_service.dart';
 
 class ExamsScreen extends StatefulWidget {
   const ExamsScreen({super.key});
@@ -24,8 +29,73 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
     'Mayıs',
   ];
   late final Map<String, TextEditingController> _tytControllers;
+
+
+  final Map<String, int> _monthMap = {
+    'Eylül': 9,
+    'Aralık': 12,
+    'Şubat': 2,
+    'Mart': 3,
+    'Mayıs': 5,
+  };
+
+
+  void _populatePredictionData() {
+    final provider = Provider.of<TrialProvider>(context, listen: false);
+    final trials = provider.detailedTrials;
+
+    // Reset controllers first
+    for (final controller in _tytControllers.values) {
+      controller.text = '';
+    }
+    for (final controller in _aytEaControllers.values) {
+      controller.text = '';
+    }
+    for (final controller in _aytSayControllers.values) {
+      controller.text = '';
+    }
+
+    if (trials.isEmpty) return;
+
+    // TYT Data
+    _populateForType('TYT', _tytControllers, trials);
+    
+    // AYT Data (Using same AYT data for both EA and Sayısal for now as base)
+    _populateForType('AYT', _aytEaControllers, trials);
+    _populateForType('AYT', _aytSayControllers, trials);
+  }
+
+  void _populateForType(
+    String type,
+    Map<String, TextEditingController> controllers,
+    List<TrialExamDto> trials,
+  ) {
+    final typeTrials = trials.where((t) => t.examType == type).toList();
+
+    for (final monthName in _predictionMonths) {
+      final monthNum = _monthMap[monthName];
+      if (monthNum == null) continue;
+
+      final monthTrials = typeTrials
+          .where((t) => t.examDate.month == monthNum)
+          .toList();
+
+      if (monthTrials.isNotEmpty) {
+        final avgNet = monthTrials
+                .map((t) => t.totalNet)
+                .reduce((a, b) => a + b) /
+            monthTrials.length;
+        
+        controllers[monthName]?.text = avgNet.toStringAsFixed(1);
+      }
+    }
+  }
   late final Map<String, TextEditingController> _aytEaControllers;
   late final Map<String, TextEditingController> _aytSayControllers;
+  
+  bool _isPredicting = false;
+  TahminResponse? _predictionResult;
+  final MlPredictionService _predictionService = MlPredictionService();
   
   @override
   void initState() {
@@ -33,7 +103,14 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
     _tabController = TabController(length: 4, vsync: this);
     _tabController.addListener(() {
       // FAB ve layout güncellemesi için
-      if (mounted) setState(() {});
+      if (_tabController.index == 3 && mounted) {
+        // Tab indeksine gelindiğinde verileri yeniden Populate et
+        setState(() {
+          _populatePredictionData();
+        });
+      } else if (mounted) {
+        setState(() {});
+      }
     });
     _animationController = AnimationController(
       duration: const Duration(milliseconds: 800),
@@ -50,15 +127,37 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
       for (final month in _predictionMonths) month: TextEditingController(),
     };
     
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final provider = Provider.of<TrialProvider>(context, listen: false);
-      // Tüm denemeleri yükle (TYT ve AYT)
-      provider.setSelectedTrialType(null);
+    final provider = Provider.of<TrialProvider>(context, listen: false);
+    provider.addListener(_onProviderChange);
+    
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Önce liste verilerini yükle
+      await provider.loadTrials(examType: null);
+      
+      // Sonra detaylı verileri yükle ve formu doldur
+      await provider.loadDetailedTrials();
+      
+      if (mounted) {
+        setState(() {
+          _populatePredictionData();
+        });
+      }
     });
+  }
+  
+  void _onProviderChange() {
+    if (mounted) {
+      setState(() {
+        _populatePredictionData();
+      });
+    }
   }
   
   @override
   void dispose() {
+    try {
+      Provider.of<TrialProvider>(context, listen: false).removeListener(_onProviderChange);
+    } catch (_) {}
     _tabController.dispose();
     _animationController.dispose();
     for (final controller in _tytControllers.values) {
@@ -79,6 +178,123 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
   int _analysisTab = 0; // 0: TYT, 1: AYT
   int _predictionMainTab = 0; // 0: TYT, 1: AYT
   int _predictionAytTab = 0; // 0: EA, 1: Sayısal
+
+  Future<void> _calculatePrediction() async {
+    setState(() => _isPredicting = true);
+    try {
+      final provider = Provider.of<TrialProvider>(context, listen: false);
+      final trials = provider.detailedTrials;
+      
+      if (_predictionMainTab == 0) {
+        // TYT Tahmin
+        final request = _buildTytRequest(trials);
+        if (request.denemeler.isEmpty) {
+          _showError('Yeterli TYT deneme verisi bulunamadı.');
+          return;
+        }
+        final response = await _predictionService.getTytTahmin(request);
+        if (response != null) {
+          setState(() => _predictionResult = response);
+        } else {
+          _showError('Tahmin hesaplanamadı.');
+        }
+      } else {
+        if (_predictionAytTab == 1) { // Sayısal
+          final request = _buildSayisalRequest(trials);
+          if (request.denemeler.isEmpty) {
+            _showError('Yeterli AYT Sayısal deneme verisi bulunamadı.');
+            return;
+          }
+          final response = await _predictionService.getSayisalTahmin(request);
+          if (response != null) {
+            setState(() => _predictionResult = response);
+          } else {
+            _showError('Tahmin hesaplanamadı.');
+          }
+        } else {
+          _showError('Sadece Sayısal alanı için tahmin desteklenmektedir.');
+        }
+      }
+    } catch (e) {
+      _showError('Bir hata oluştu: $e');
+    } finally {
+      if (mounted) setState(() => _isPredicting = false);
+    }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  TytTahminRequest _buildTytRequest(List<TrialExamDto> trials) {
+    final tytTrials = trials.where((t) => t.examType == 'TYT').toList();
+    final Map<int, TytDenemeDto> denemeler = {};
+    
+    // TYT Period Map
+    final tytPeriodMap = { 'Eylül': 1, 'Aralık': 7, 'Şubat': 15, 'Mart': 18, 'Mayıs': 21 };
+    
+    for (final monthName in _predictionMonths) {
+      final monthNum = _monthMap[monthName]!;
+      final monthTrials = tytTrials.where((t) => t.examDate.month == monthNum).toList();
+      
+      if (monthTrials.isNotEmpty) {
+        double turkceNet = 0, matematikNet = 0, fenNet = 0, sosyalNet = 0;
+        
+        for (final trial in monthTrials) {
+          for (final score in trial.subjectScores) {
+            final name = score.subjectName.toLowerCase();
+            if (name.contains('türkçe') || name.contains('turkce')) turkceNet += score.netScore;
+            else if (name.contains('matematik')) matematikNet += score.netScore;
+            else if (name.contains('fen') || name.contains('fizik') || name.contains('kimya') || name.contains('biyo')) fenNet += score.netScore;
+            else if (name.contains('sosyal') || name.contains('tarih') || name.contains('coğrafya') || name.contains('din') || name.contains('felsefe')) sosyalNet += score.netScore;
+          }
+        }
+        
+        final count = monthTrials.length;
+        denemeler[tytPeriodMap[monthName]!] = TytDenemeDto(
+          turkce: turkceNet / count,
+          matematik: matematikNet / count,
+          fen: fenNet / count,
+          sosyal: sosyalNet / count,
+        );
+      }
+    }
+    
+    return TytTahminRequest(denemeler: denemeler);
+  }
+
+  SayisalTahminRequest _buildSayisalRequest(List<TrialExamDto> trials) {
+    final aytTrials = trials.where((t) => t.examType == 'AYT').toList();
+    final Map<int, SayisalDenemeDto> denemeler = {};
+    
+    // AYT Period Map
+    final aytPeriodMap = { 'Eylül': 1, 'Aralık': 6, 'Şubat': 13, 'Mart': 15, 'Mayıs': 17 };
+    
+    for (final monthName in _predictionMonths) {
+      final monthNum = _monthMap[monthName]!;
+      final monthTrials = aytTrials.where((t) => t.examDate.month == monthNum).toList();
+      
+      if (monthTrials.isNotEmpty) {
+        double matematikNet = 0, fenNet = 0;
+        
+        for (final trial in monthTrials) {
+          for (final score in trial.subjectScores) {
+            final name = score.subjectName.toLowerCase();
+            if (name.contains('matematik')) matematikNet += score.netScore;
+            else if (name.contains('fen') || name.contains('fizik') || name.contains('kimya') || name.contains('biyoloji')) fenNet += score.netScore;
+          }
+        }
+        
+        final count = monthTrials.length;
+        denemeler[aytPeriodMap[monthName]!] = SayisalDenemeDto(
+          matematik: matematikNet / count,
+          fen: fenNet / count,
+        );
+      }
+    }
+    
+    return SayisalTahminRequest(denemeler: denemeler);
+  }
 
   Widget _buildPredictionTab() {
     return SingleChildScrollView(
@@ -287,12 +503,16 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '+0.0 net',
+                        _predictionResult != null 
+                            ? '${_predictionResult!.toplam.toStringAsFixed(1)} net'
+                            : '+0.0 net',
                         style: AppTheme.heading1.copyWith(color: Colors.white),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Python servisi eklendiğinde otomatik hesaplanacak.',
+                        _predictionResult != null 
+                            ? 'Otomatik hesaplanan sınav tahmininiz.'
+                            : 'Tahmini hesapla butonuna basarak sonucunuzu görebilirsiniz.',
                         style: AppTheme.caption.copyWith(
                           color: Colors.white.withOpacity(0.9),
                         ),
@@ -304,17 +524,15 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Hesaplama backend servisine bağlandığında çalışacak.',
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Tahmini Hesapla'),
+                    onPressed: _isPredicting ? null : _calculatePrediction,
+                    icon: _isPredicting 
+                        ? const SizedBox(
+                            width: 20, 
+                            height: 20, 
+                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
+                          )
+                        : const Icon(Icons.play_arrow_rounded),
+                    label: Text(_isPredicting ? 'Hesaplanıyor...' : 'Tahmini Hesapla'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.accentPurple,
                       foregroundColor: Colors.white,
@@ -416,29 +634,31 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
                       ),
                     ),
                     const Spacer(),
-                    Text(
-                      'Opsiyonel',
-                      style: AppTheme.caption.copyWith(
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                  ],
+                Text(
+                  'Otomatik Hesaplanır',
+                  style: AppTheme.caption.copyWith(
+                    color: AppTheme.accentGreen,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: controller,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: 'Toplam net',
-                    hintText: 'Örn: 85.5',
-                    filled: true,
-                    fillColor: AppTheme.surfaceLight,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                      borderSide: BorderSide.none,
-                    ),
-                    suffixText: 'net',
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              readOnly: true,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Ortalama net',
+                hintText: 'Veri bekleniyor...',
+                filled: true,
+                fillColor: AppTheme.surfaceLight.withOpacity(0.5),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  borderSide: BorderSide.none,
+                ),
+                suffixText: 'net',
                   ),
                 ),
               ],
@@ -464,6 +684,9 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
             SliverPersistentHeader(
               delegate: _StickyTabBarDelegate(
                 TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingMd),
               controller: _tabController,
                   labelColor: AppTheme.accentPurple,
                   unselectedLabelColor: AppTheme.textSecondary,
@@ -493,7 +716,7 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
             ),
           ),
       ),
-      floatingActionButton: _tabController.index == 3 ? null : _buildFAB(),
+      floatingActionButton: (_tabController.index == 3) ? null : _buildFAB(),
     );
   }
 
@@ -505,10 +728,19 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
         boxShadow: AppTheme.glowShadow(AppTheme.accentGreen),
         ),
         child: FloatingActionButton.extended(
-          onPressed: () {
-            Navigator.of(context).push(
+          onPressed: () async {
+            await Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AddTrialScreen()),
             );
+            // Sınıfı ve verileri yenile (deneme eklenmiş veya silinmiş olabilir)
+            if (mounted) {
+               final provider = Provider.of<TrialProvider>(context, listen: false);
+               await provider.loadTrials();
+               await provider.loadDetailedTrials();
+               setState(() {
+                 _populatePredictionData();
+               });
+            }
           },
           icon: const Icon(Icons.add_rounded),
           label: const Text('Yeni Deneme'),
@@ -518,6 +750,8 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
       ),
     );
   }
+
+
   
   Widget _buildHeader() {
     return Consumer<TrialProvider>(
@@ -529,7 +763,7 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
         double avgTotal = stats?.averageNet ?? 0;
         
         return SliverAppBar(
-          expandedHeight: 220,
+          expandedHeight: 240,
           floating: false,
           pinned: true,
           backgroundColor: AppTheme.accentPurple,
@@ -773,17 +1007,7 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
                           return _ModernExamCard(
                             trial: trial,
                             isImproved: isImproved,
-                            onTap: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('${trial.name} detayı yakında'),
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                                  ),
-                                ),
-                              );
-                            },
+                            onTap: () => _showTrialDetail(context, trial),
                             onDelete: () => _deleteTrial(context, trial),
                           );
                         },
@@ -946,7 +1170,53 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
       return FlSpot(entry.key.toDouble(), entry.value.totalNet);
     }).toList();
     
-    if (spots.isEmpty) return const SizedBox();
+    if (spots.length < 2) {
+      return Container(
+        padding: const EdgeInsets.all(AppTheme.spacingLg),
+        decoration: AppTheme.cardDecoration(
+          borderRadius: AppTheme.radiusXl,
+          shadow: AppTheme.cardShadow,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    gradient: examType == 'TYT' ? AppTheme.purpleGradient : AppTheme.blueGradient,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.show_chart_rounded, color: Colors.white, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  '$examType Net Gelişimi',
+                  style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+                ),
+              ],
+            ),
+            const SizedBox(height: 32),
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.bar_chart_rounded, color: AppTheme.textMuted.withOpacity(0.3), size: 48),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Grafik oluşturulabilmesi için en az 2 deneme sonucu bulunmalıdır.',
+                    style: AppTheme.bodyMedium.copyWith(color: AppTheme.textSecondary),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      );
+    }
     
     final maxY = (sortedTrials.map((t) => t.totalNet).reduce((a, b) => a > b ? a : b) * 1.2).ceilToDouble();
     
@@ -1590,7 +1860,11 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
                 )
               else ...[
                 _buildSummaryCardFiltered(filteredTrials, selectedType),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
+                _buildDetailedStats(filteredTrials, selectedType),
+                const SizedBox(height: 20),
+                _buildSubjectPerformanceAnalysis(filteredTrials, selectedType),
+                const SizedBox(height: 20),
                 _buildProgressAnalysisFiltered(filteredTrials, selectedType),
               ],
             ],
@@ -1602,12 +1876,24 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
   
   Widget _buildSummaryCardFiltered(List<TrialExamListItemDto> trials, String examType) {
     final totalTrials = trials.length;
-    final avgNet = trials.isNotEmpty 
-        ? trials.map((t) => t.totalNet).reduce((a, b) => a + b) / trials.length 
-        : 0.0;
-    final highestNet = trials.isNotEmpty 
-        ? trials.map((t) => t.totalNet).reduce((a, b) => a > b ? a : b) 
-        : 0.0;
+    final nets = trials.map((t) => t.totalNet).toList();
+    final avgNet = nets.reduce((a, b) => a + b) / totalTrials;
+    final highestNet = nets.reduce((a, b) => a > b ? a : b);
+    final lowestNet = nets.reduce((a, b) => a < b ? a : b);
+    
+    // Ortalama değişim (sonraki - önceki ortalaması)
+    double avgChange = 0;
+    if (totalTrials > 1) {
+      double totalChange = 0;
+      // Tarihe göre sıralı olduğundan emin olalım (eskiden yeniye)
+      final sortedTrials = List<TrialExamListItemDto>.from(trials)
+        ..sort((a, b) => a.examDate.compareTo(b.examDate));
+      
+      for (int i = 1; i < totalTrials; i++) {
+        totalChange += sortedTrials[i].totalNet - sortedTrials[i - 1].totalNet;
+      }
+      avgChange = totalChange / (totalTrials - 1);
+    }
     
     return Container(
       padding: const EdgeInsets.all(AppTheme.spacingLg),
@@ -1630,36 +1916,242 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
               ),
               const SizedBox(width: 12),
               Text(
-                '$examType Özeti',
+                '$examType Genel Özeti',
                 style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
               ),
             ],
           ),
           const SizedBox(height: AppTheme.spacingLg),
-          _SummaryRow(label: 'Toplam Deneme', value: '$totalTrials'),
-          _SummaryRow(label: 'Ortalama Net', value: '${avgNet.toStringAsFixed(1)} net'),
-          _SummaryRow(
-            label: 'En Yüksek Net',
-            value: '${highestNet.toStringAsFixed(1)} net',
-            valueColor: AppTheme.accentGreen,
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    _SummaryRowCompact(label: 'Deneme', value: '$totalTrials'),
+                    const SizedBox(height: 8),
+                    _SummaryRowCompact(
+                      label: 'En Yüksek', 
+                      value: highestNet.toStringAsFixed(1),
+                      valueColor: AppTheme.accentGreen,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Container(width: 1, height: 60, color: AppTheme.surfaceLight),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  children: [
+                    _SummaryRowCompact(
+                      label: 'Ortalama', 
+                      value: avgNet.toStringAsFixed(1),
+                      valueColor: AppTheme.accentPurple,
+                    ),
+                    const SizedBox(height: 8),
+                    _SummaryRowCompact(
+                      label: 'En Düşük', 
+                      value: lowestNet.toStringAsFixed(1),
+                      valueColor: AppTheme.accentOrange,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Divider(color: AppTheme.surfaceLight, height: 1),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Ortalama Değişim',
+                style: AppTheme.bodyMedium.copyWith(color: AppTheme.textSecondary),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: avgChange >= 0 
+                      ? AppTheme.accentGreen.withOpacity(0.1) 
+                      : AppTheme.error.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      avgChange >= 0 ? Icons.trending_up : Icons.trending_down,
+                      size: 16,
+                      color: avgChange >= 0 ? AppTheme.accentGreen : AppTheme.error,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${avgChange >= 0 ? '+' : ''}${avgChange.toStringAsFixed(2)}',
+                      style: AppTheme.bodyMedium.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: avgChange >= 0 ? AppTheme.accentGreen : AppTheme.error,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
+
+  Widget _buildDetailedStats(List<TrialExamListItemDto> trials, String examType) {
+    if (trials.length < 3) return const SizedBox();
+
+    // Standart sapma hesaplama (İstikrar)
+    final nets = trials.map((t) => t.totalNet).toList();
+    final avgNet = nets.reduce((a, b) => a + b) / trials.length;
+    final variance = nets.map((n) => (n - avgNet) * (n - avgNet)).reduce((a, b) => a + b) / trials.length;
+    final stdDev = math.sqrt(variance);
+    
+    // İstikrar puanı (Düşük standart sapma = Yüksek istikrar)
+    // 0-100 arası puanlama: StdSapma 0 ise 100, 10 ise 50, 20 ise 0
+    final consistencyScore = (100 - (stdDev * 5)).clamp(0, 100).toInt();
+    
+    // Son performans (Son 3 deneme ortalaması)
+    final sortedTrials = List<TrialExamListItemDto>.from(trials)
+      ..sort((a, b) => a.examDate.compareTo(b.examDate));
+    final last3Trials = sortedTrials.skip(math.max(0, sortedTrials.length - 3)).toList();
+    final last3Avg = last3Trials.map((t) => t.totalNet).reduce((a, b) => a + b) / last3Trials.length;
+    
+    final trendDiff = last3Avg - avgNet;
+
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.spacingLg),
+      decoration: AppTheme.cardDecoration(
+        borderRadius: AppTheme.radiusXl,
+        shadow: AppTheme.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Detaylı Analiz',
+            style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: _DetailStatCard(
+                  title: 'İstikrarı',
+                  value: '%$consistencyScore',
+                  description: consistencyScore > 80 ? 'Çok İstikrarlı' : (consistencyScore > 50 ? 'Normal' : 'Dalgalı'),
+                  icon: Icons.balance_rounded,
+                  color: consistencyScore > 80 ? AppTheme.accentGreen : (consistencyScore > 50 ? AppTheme.accentBlue : AppTheme.accentOrange),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _DetailStatCard(
+                  title: 'Son Performans',
+                  value: last3Avg.toStringAsFixed(1),
+                  description: trendDiff > 0 ? 'Ort. Üzerinde' : 'Ort. Altında',
+                  icon: Icons.speed_rounded,
+                  color: trendDiff > 0 ? AppTheme.accentGreen : AppTheme.error,
+                  trailing: Text(
+                    '${trendDiff >= 0 ? '+' : ''}${trendDiff.toStringAsFixed(1)}',
+                    style: AppTheme.caption.copyWith(
+                      color: trendDiff >= 0 ? AppTheme.accentGreen : AppTheme.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubjectPerformanceAnalysis(List<TrialExamListItemDto> trials, String examType) {
+    // Bu veri şu an için TrialProvider'dan detaylı veri çekilmesini gerektirir
+    // Ancak TrialExamListItemDto içinde ders bazlı veri yok.
+    // Provider üzerinden tüm detaylı verilerin yüklü olduğunu varsayacağız.
+    
+    return Consumer<TrialProvider>(
+      builder: (context, provider, child) {
+        final detailedTrials = provider.detailedTrials;
+        final relevantTrials = detailedTrials.where((t) => t.examType == examType).toList();
+        
+        if (relevantTrials.isEmpty) {
+          return const SizedBox();
+        }
+
+        // Ders bazlı ortalamalar
+        final subjectTotals = <String, double>{};
+        final subjectCounts = <String, int>{};
+        
+        for (var trial in relevantTrials) {
+          for (var subject in trial.subjectScores) {
+            final key = subject.subjectName;
+            subjectTotals[key] = (subjectTotals[key] ?? 0) + subject.netScore;
+            subjectCounts[key] = (subjectCounts[key] ?? 0) + 1;
+          }
+        }
+        
+        if (subjectTotals.isEmpty) return const SizedBox();
+
+        final subjectAvgs = subjectTotals.map((key, value) {
+          return MapEntry(key, value / subjectCounts[key]!);
+        });
+
+        // En iyi ve en kötü ders (Net sayısına göre değil, kapasiteye göre oranlamak daha doğru olurdu ama şu an nete göre yapalım)
+        final sortedSubjects = subjectAvgs.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+        
+        if (sortedSubjects.isEmpty) return const SizedBox();
+
+        final bestSubject = sortedSubjects.first;
+        final worstSubject = sortedSubjects.last;
+
+        return Container(
+          padding: const EdgeInsets.all(AppTheme.spacingLg),
+          decoration: AppTheme.cardDecoration(
+            borderRadius: AppTheme.radiusXl,
+            shadow: AppTheme.cardShadow,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Ders Performans Analizi',
+                style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+              ),
+              const SizedBox(height: 16),
+              _SubjectHighlightRow(
+                label: 'En Başarılı Ders',
+                subject: bestSubject.key,
+                net: bestSubject.value,
+                icon: Icons.star_rounded,
+                color: AppTheme.accentYellow,
+              ),
+              const SizedBox(height: 12),
+              _SubjectHighlightRow(
+                label: 'Geliştirilmesi Gereken',
+                subject: worstSubject.key,
+                net: worstSubject.value,
+                icon: Icons.fitness_center_rounded,
+                color: AppTheme.accentPurple,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
   
   Widget _buildProgressAnalysisFiltered(List<TrialExamListItemDto> trials, String examType) {
     if (trials.length < 2) {
-      return Container(
-        padding: const EdgeInsets.all(AppTheme.spacingLg),
-        decoration: AppTheme.cardDecoration(borderRadius: AppTheme.radiusXl),
-        child: Center(
-          child: Text(
-            '$examType gelişim analizi için en az 2 deneme gerekli',
-            style: AppTheme.bodyMedium.copyWith(color: AppTheme.textSecondary),
-          ),
-        ),
-      );
+      return const SizedBox();
     }
     
     final sortedTrials = List<TrialExamListItemDto>.from(trials)
@@ -1697,7 +2189,7 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
               ),
               const SizedBox(width: 12),
               Text(
-                '$examType Gelişim Analizi',
+                'Gelişim Raporu',
                 style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
               ),
             ],
@@ -1716,7 +2208,7 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
                       ),
                     ),
                     Text(
-                      'İlk denemeye göre değişim',
+                      'İlk denemeye göre',
                       style: AppTheme.bodySmall.copyWith(color: AppTheme.textSecondary),
                     ),
                   ],
@@ -1733,8 +2225,8 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
             ),
             child: Text(
               isPositive 
-                ? '🎉 Tebrikler! $examType\'de ilk denemenize göre ${improvement.toStringAsFixed(1)} net artış gösterdiniz.'
-                : '📚 $examType\'de son denemenizde ${improvement.abs().toStringAsFixed(1)} net azalma var. Çalışma planınızı gözden geçirin.',
+                ? '🎉 Harika! $examType\'de toplam ${improvement.toStringAsFixed(1)} net artış yakaladın. Aynen devam!'
+                : '📚 $examType\'de başlangıca göre ${improvement.abs().toStringAsFixed(1)} net düşüş var. Konsantrasyonunu toplayıp tekrar yükselişe geçme zamanı!',
               style: AppTheme.bodySmall.copyWith(
                 color: isPositive ? AppTheme.accentGreen : AppTheme.error,
               ),
@@ -1745,6 +2237,48 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
     );
   }
   
+  void _showTrialDetail(BuildContext context, TrialExamListItemDto trial) {
+    final provider = Provider.of<TrialProvider>(context, listen: false);
+    // Önce detaylı veriyi ara, yoksa API'den çek
+    final detailed = provider.detailedTrials
+        .where((d) => d.id == trial.id)
+        .firstOrNull;
+
+    if (detailed != null) {
+      _openTrialDetailSheet(context, detailed);
+    } else {
+      // Yükleniyor göster ve API'den çek
+      showModalBottomSheet(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (_) => Container(
+          height: 200,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: const Center(child: CircularProgressIndicator()),
+        ),
+      );
+      provider.getTrialById(trial.id).then((detail) {
+        if (context.mounted) Navigator.pop(context);
+        if (detail != null && context.mounted) {
+          _openTrialDetailSheet(context, detail);
+        }
+      });
+    }
+  }
+
+  void _openTrialDetailSheet(BuildContext context, TrialExamDto detail) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => _TrialDetailSheet(detail: detail),
+    );
+  }
+
   void _deleteTrial(BuildContext context, TrialExamListItemDto trial) {
     showDialog(
       context: context,
@@ -2043,6 +2577,528 @@ class _ModernExamCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// Compact Summary Row
+class _SummaryRowCompact extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color? valueColor;
+
+  const _SummaryRowCompact({
+    required this.label,
+    required this.value,
+    this.valueColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: AppTheme.heading3.copyWith(
+            color: valueColor ?? AppTheme.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        Text(
+          label,
+          style: AppTheme.caption.copyWith(color: AppTheme.textSecondary),
+        ),
+      ],
+    );
+  }
+}
+
+// Detail Stat Card
+class _DetailStatCard extends StatelessWidget {
+  final String title;
+  final String value;
+  final String description;
+  final IconData icon;
+  final Color color;
+  final Widget? trailing;
+
+  const _DetailStatCard({
+    required this.title,
+    required this.value,
+    required this.description,
+    required this.icon,
+    required this.color,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        border: Border.all(color: color.withValues(alpha: 0.1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTheme.bodySmall.copyWith(
+                    color: AppTheme.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                value,
+                style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+              ),
+              if (trailing != null) trailing!,
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            description,
+            style: AppTheme.caption.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Subject Highlight Row
+class _SubjectHighlightRow extends StatelessWidget {
+  final String label;
+  final String subject;
+  final double net;
+  final IconData icon;
+  final Color color;
+
+  const _SubjectHighlightRow({
+    required this.label,
+    required this.subject,
+    required this.net,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.spacingMd),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        border: Border.all(color: AppTheme.surfaceLight),
+        boxShadow: AppTheme.softShadow,
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: AppTheme.caption.copyWith(color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subject,
+                  style: AppTheme.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '${net.toStringAsFixed(1)} net',
+              style: AppTheme.bodyMedium.copyWith(
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Deneme Detay Bottom Sheet
+// ──────────────────────────────────────────────────────────────────────────
+class _TrialDetailSheet extends StatelessWidget {
+  final TrialExamDto detail;
+
+  const _TrialDetailSheet({required this.detail});
+
+  @override
+  Widget build(BuildContext context) {
+    final totalCorrect = detail.subjectScores.fold(0, (s, e) => s + e.correctAnswers);
+    final totalWrong = detail.subjectScores.fold(0, (s, e) => s + e.wrongAnswers);
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.75,
+      minChildSize: 0.5,
+      maxChildSize: 0.95,
+      builder: (_, scrollController) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          children: [
+            // Handle bar
+            Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 0),
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            // Header
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              decoration: const BoxDecoration(
+                gradient: AppTheme.purpleGradient,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          detail.name,
+                          style: AppTheme.heading2.copyWith(color: Colors.white),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.25),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          detail.examType,
+                          style: AppTheme.bodyMedium.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${detail.examDate.day}/${detail.examDate.month}/${detail.examDate.year}',
+                    style: AppTheme.bodyMedium.copyWith(color: Colors.white.withOpacity(0.85)),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      _HeaderStat(
+                        label: 'Toplam Net',
+                        value: detail.totalNet.toStringAsFixed(1),
+                        icon: Icons.analytics_rounded,
+                      ),
+                      const SizedBox(width: 10),
+                      _HeaderStat(
+                        label: 'Toplam Doğru',
+                        value: '$totalCorrect',
+                        icon: Icons.check_circle_outline_rounded,
+                        color: const Color(0xFF86EFAC),
+                      ),
+                      const SizedBox(width: 10),
+                      _HeaderStat(
+                        label: 'Toplam Yanlış',
+                        value: '$totalWrong',
+                        icon: Icons.cancel_outlined,
+                        color: const Color(0xFFFCA5A5),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            // Ders başlığı
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.menu_book_rounded, size: 16, color: AppTheme.accentPurple),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Ders Bazlı Sonuçlar',
+                    style: AppTheme.bodyMedium.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Ders listesi
+            Expanded(
+              child: detail.subjectScores.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Ders verisi bulunamadı',
+                        style: AppTheme.bodyMedium.copyWith(color: AppTheme.textSecondary),
+                      ),
+                    )
+                  : ListView.separated(
+                      controller: scrollController,
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                      itemCount: detail.subjectScores.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (context, i) {
+                        final score = detail.subjectScores[i];
+                        return _SubjectScoreRow(score: score);
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderStat extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color? color;
+
+  const _HeaderStat({
+    required this.label,
+    required this.value,
+    required this.icon,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.15),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: color ?? Colors.white, size: 18),
+            const SizedBox(height: 4),
+            Text(
+              value,
+              style: AppTheme.bodyLarge.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            Text(
+              label,
+              style: AppTheme.caption.copyWith(color: Colors.white.withOpacity(0.85)),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SubjectScoreRow extends StatelessWidget {
+  final SubjectScoreDto score;
+
+  const _SubjectScoreRow({required this.score});
+
+  @override
+  Widget build(BuildContext context) {
+    final netPositive = score.netScore >= 0;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: AppTheme.softShadow,
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppTheme.accentPurple.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Center(
+                  child: Text(
+                    score.subjectShortName,
+                    style: AppTheme.caption.copyWith(
+                      color: AppTheme.accentPurple,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 10,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  score.subjectName,
+                  style: AppTheme.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: (netPositive ? AppTheme.accentGreen : AppTheme.error).withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'Net: ${score.netScore.toStringAsFixed(2)}',
+                  style: AppTheme.bodySmall.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: netPositive ? AppTheme.accentGreen : AppTheme.error,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _AnswerChip(
+                  label: 'Doğru',
+                  count: score.correctAnswers,
+                  color: AppTheme.accentGreen,
+                  icon: Icons.check_circle_rounded,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _AnswerChip(
+                  label: 'Yanlış',
+                  count: score.wrongAnswers,
+                  color: AppTheme.error,
+                  icon: Icons.cancel_rounded,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _AnswerChip(
+                  label: 'Boş',
+                  count: score.emptyAnswers,
+                  color: AppTheme.textMuted,
+                  icon: Icons.radio_button_unchecked_rounded,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AnswerChip extends StatelessWidget {
+  final String label;
+  final int count;
+  final Color color;
+  final IconData icon;
+
+  const _AnswerChip({
+    required this.label,
+    required this.count,
+    required this.color,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.07),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withOpacity(0.2)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, color: color, size: 16),
+          const SizedBox(width: 4),
+          Column(
+            children: [
+              Text(
+                '$count',
+                style: AppTheme.bodyMedium.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+              Text(
+                label,
+                style: AppTheme.caption.copyWith(color: color.withOpacity(0.85)),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -17,7 +17,10 @@ class AuthProvider extends ChangeNotifier {
   bool get loggedIn => _loggedIn;
   bool get initialized => _initialized;
   User? get user => _user;
-  
+  bool get isParent => (_user?.role ?? '').toLowerCase() == 'parent';
+  bool get isTeacher => (_user?.role ?? '').toLowerCase() == 'teacher';
+  bool get isSuperAdmin => (_user?.role ?? '').toLowerCase() == 'systemadmin' || (_user?.role ?? '').toLowerCase() == 'superadmin';
+
   // Convenience getters
   String get userName => _user?.fullName ?? 'Kullanıcı';
   String get userEmail => _user?.email ?? '';
@@ -63,6 +66,8 @@ class AuthProvider extends ChangeNotifier {
         'name': user.name,
         'surname': user.surname,
         'email': user.email,
+        'role': user.role, // Save role
+        'studentId': user.studentId,
       });
       await SecureStore.saveUserInfo(userJson);
     } catch (e) {
@@ -70,12 +75,71 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> login(String email, String password) async {
+  String _mapLoginError(String errorString) {
+    var cleanMsg = errorString;
+    if (cleanMsg.startsWith('Exception:')) {
+      cleanMsg = cleanMsg.replaceFirst('Exception: ', '').replaceFirst('Exception:', '').trim();
+    }
+
+    final lower = cleanMsg.toLowerCase();
+
+    // 1. Connection / Socket / Timeout Errors
+    if (lower.contains('socketexception') || 
+        lower.contains('connection refused') || 
+        lower.contains('unreachable') || 
+        lower.contains('timed out') || 
+        lower.contains('zaman aşımı') || 
+        lower.contains('bağlantı hatası') ||
+        lower.contains('failed host lookup')) {
+      return 'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.';
+    }
+
+    // 2. Incorrect credentials / unauthorized
+    if (lower.contains('invalid credentials') || 
+        lower.contains('invalid username or password') || 
+        lower.contains('e-posta veya şifre hatalı') || 
+        lower.contains('kullanıcı bulunamadı') || 
+        lower.contains('not found') || 
+        lower.contains('unauthorized') ||
+        lower.contains('invalid email or password') ||
+        lower.contains('şifre hatalı') ||
+        lower.contains('veli girişi başarısız') ||
+        lower.contains('öğretmen girişi başarısız')) {
+      return 'E-posta adresiniz veya şifreniz hatalı. Lütfen bilgilerinizi kontrol edip tekrar deneyin.';
+    }
+
+    // 3. Server errors
+    if (lower.contains('500') || 
+        lower.contains('502') || 
+        lower.contains('503') || 
+        lower.contains('504') || 
+        lower.contains('internal server error') ||
+        lower.contains('server error')) {
+      return 'Sunucuda geçici bir hata oluştu. Lütfen daha sonra tekrar deneyin.';
+    }
+
+    // 4. Missing Token / Auth Issues
+    if (lower.contains('token alınamadı') || 
+        lower.contains('token is empty')) {
+      return 'Kimlik doğrulama başarısız oldu. Lütfen tekrar deneyin.';
+    }
+
+    return cleanMsg;
+  }
+
+  Future<void> login(String email, String password, {bool asParent = false, bool asTeacher = false, bool asSuperAdmin = false}) async {
     _setLoading(true);
     _error = null;
     try {
       print('AuthProvider: Login attempt for $email');
-      final authResponse = await _service.login(email: email, password: password);
+      
+      final authResponse = asSuperAdmin
+          ? await _service.superAdminLogin(email: email, password: password)
+          : asParent
+              ? await _service.parentLogin(email: email, password: password)
+              : asTeacher
+                  ? await _service.teacherLogin(email: email, password: password)
+                  : await _service.login(email: email, password: password);
       print('AuthProvider: Login response received - Token: ${authResponse.token.length > 20 ? authResponse.token.substring(0, 20) + "..." : authResponse.token}');
       
       if (authResponse.token.isEmpty) {
@@ -91,15 +155,65 @@ class AuthProvider extends ChangeNotifier {
       
       // Kullanıcı bilgilerini kaydet
       _user = authResponse.user;
-      await _saveUserInfo(authResponse.user);
+      
+      // Backend rolü döndürmüyorsa, flag'lere göre biz set edelim
+      if (asSuperAdmin) {
+        _user = User(
+          id: _user!.id,
+          name: _user!.name,
+          surname: _user!.surname,
+          email: _user!.email,
+          role: 'SystemAdmin',
+          studentId: _user!.studentId,
+        );
+      } else if (asParent) {
+        _user = User(
+          id: _user!.id,
+          name: _user!.name,
+          surname: _user!.surname,
+          email: _user!.email,
+          role: 'Parent',
+          studentId: _user!.studentId,
+        );
+      } else if (asTeacher) {
+        final backendRole = _user?.role;
+        String resolvedRole = 'Teacher';
+        if (backendRole != null && backendRole.isNotEmpty) {
+          resolvedRole = backendRole;
+        } else {
+          final emailLower = email.toLowerCase();
+          if (emailLower.contains('rehber') || emailLower.contains('counselor')) {
+            resolvedRole = 'counselor';
+          } else if (emailLower.contains('mudur') || emailLower.contains('principal')) {
+            resolvedRole = 'principal';
+          }
+        }
+        _user = User(
+          id: _user!.id,
+          name: _user!.name,
+          surname: _user!.surname,
+          email: _user!.email,
+          role: resolvedRole,
+          studentId: _user!.studentId,
+        );
+      } else if ((_user?.role ?? '').isEmpty) {
+        _user = User(
+          id: _user!.id,
+          name: _user!.name,
+          surname: _user!.surname,
+          email: _user!.email,
+          role: 'Student', // Default to student
+          studentId: _user!.studentId,
+        );
+      }
+      
+      await _saveUserInfo(_user!);
       
       _loggedIn = true;
       print('AuthProvider: Login successful');
     } catch (e) {
       print('AuthProvider: Login error: $e');
-      _error = e.toString().contains('Exception:') 
-          ? e.toString().replaceFirst('Exception: ', '') 
-          : 'Giriş başarısız: ${e.toString()}';
+      _error = _mapLoginError(e.toString());
       _loggedIn = false;
     } finally {
       _setLoading(false);
@@ -107,17 +221,40 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> register(String name, String email, String password, {String? surname}) async {
+  Future<void> register(
+    String name,
+    String email,
+    String password, {
+    String? surname,
+    bool asParent = false,
+    bool asTeacher = false,
+    int? studentId,
+  }) async {
     _setLoading(true);
     _error = null;
     try {
       print('AuthProvider: Register attempt for $email');
-      final authResponse = await _service.register(
-        name: name, 
-        email: email, 
-        password: password, 
-        surname: surname,
-      );
+      final authResponse = asParent
+          ? await _service.parentRegister(
+              name: name,
+              surname: surname ?? '',
+              email: email,
+              password: password,
+              studentId: studentId ?? 0,
+            )
+          : asTeacher
+              ? await _service.teacherRegister(
+                  name: name,
+                  surname: surname ?? '',
+                  email: email,
+                  password: password,
+                )
+              : await _service.register(
+                  name: name,
+                  email: email,
+                  password: password,
+                  surname: surname,
+                );
       print('AuthProvider: Register response received - Token: ${authResponse.token.length > 20 ? authResponse.token.substring(0, 20) + "..." : authResponse.token}');
       
       if (authResponse.token.isEmpty) {
@@ -131,7 +268,38 @@ class AuthProvider extends ChangeNotifier {
       
       // Kullanıcı bilgilerini kaydet
       _user = authResponse.user;
-      await _saveUserInfo(authResponse.user);
+      
+      // Backend rolü döndürmüyorsa, asParent / asTeacher flag'lerine göre biz set edelim
+      if (asParent) {
+        _user = User(
+          id: _user!.id,
+          name: _user!.name,
+          surname: _user!.surname,
+          email: _user!.email,
+          role: 'Parent',
+          studentId: _user!.studentId,
+        );
+      } else if (asTeacher) {
+        _user = User(
+          id: _user!.id,
+          name: _user!.name,
+          surname: _user!.surname,
+          email: _user!.email,
+          role: 'Teacher',
+          studentId: _user!.studentId,
+        );
+      } else if ((_user?.role ?? '').isEmpty) {
+        _user = User(
+          id: _user!.id,
+          name: _user!.name,
+          surname: _user!.surname,
+          email: _user!.email,
+          role: 'Student', // Default to student
+          studentId: _user!.studentId,
+        );
+      }
+
+      await _saveUserInfo(_user!);
       
       _loggedIn = true;
       print('AuthProvider: Register successful');
@@ -160,4 +328,3 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 }
-

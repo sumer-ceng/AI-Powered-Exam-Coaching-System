@@ -4,10 +4,26 @@ import '../providers/program_provider.dart';
 import '../providers/pomodoro_provider.dart';
 import '../providers/leaderboard_provider.dart';
 import '../providers/auth_provider.dart';
+import '../providers/notification_provider.dart';
 import '../theme/app_theme.dart';
+import '../services/gamification_service.dart';
+import '../models/streak_models.dart';
 import 'pomodoro_screen.dart';
+import 'student_notifications_screen.dart';
+import 'student_announcements_screen.dart';
+import 'student_homeworks_screen.dart';
+import 'student_appointments_screen.dart';
+import 'dashboard_skeleton.dart';
+import 'appointment_screen.dart';
+import 'official_exams_screen.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../models/parent_panel_models.dart' show Appointment;
+import '../services/parent_panel_service.dart';
+import '../services/student_panel_service.dart';
+
 
 class DashboardScreen extends StatefulWidget {
+
   const DashboardScreen({super.key});
 
   @override
@@ -17,6 +33,14 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProviderStateMixin {
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
+  CurrentStreakStatusDto? _currentStreakStatus;
+  final GamificationService _gamificationService = GamificationService();
+  
+  Appointment? _nextAppointment;
+  final ParentPanelService _parentService = ParentPanelService();
+
+  Map<String, dynamic>? _studentDashboardData;
+  final StudentPanelService _studentPanelService = StudentPanelService();
 
   @override
   void initState() {
@@ -35,8 +59,64 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
       final leaderboardProvider = Provider.of<LeaderboardProvider>(context, listen: false);
       leaderboardProvider.loadUserLeague();
       leaderboardProvider.loadXpSummary();
+      _fetchStreakStatus();
+      _fetchNextAppointment();
+      _fetchStudentDashboard();
+      
+      // Fetch the study program
+      Provider.of<ProgramProvider>(context, listen: false).fetchActiveSchedule();
     });
   }
+
+  Future<void> _fetchStudentDashboard() async {
+    try {
+      final data = await _studentPanelService.getDashboard();
+      if (mounted) {
+        setState(() {
+          _studentDashboardData = data;
+        });
+      }
+    } catch (e) {
+      print('Dashboard: Error fetching student dashboard: $e');
+    }
+  }
+
+  Future<void> _fetchNextAppointment() async {
+    try {
+      final appts = await _parentService.getAppointments(forParent: false);
+      if (appts.isNotEmpty) {
+        final datedAppts = appts.where((a) => a.appointmentDate != null).toList();
+        if (datedAppts.isNotEmpty) {
+          datedAppts.sort((a, b) => a.appointmentDate!.compareTo(b.appointmentDate!));
+          final upcoming = datedAppts.where((a) => a.appointmentDate!.isAfter(DateTime.now())).toList();
+          if (mounted && upcoming.isNotEmpty) {
+            setState(() {
+              _nextAppointment = upcoming.first;
+            });
+          }
+        }
+      }
+    } catch (e) {
+      print('Dashboard: Error fetching appointments: $e');
+    }
+  }
+
+  Future<void> _fetchStreakStatus() async {
+    try {
+      // First check-in then get status
+      await _gamificationService.checkIn();
+      final status = await _gamificationService.getStreakStatus();
+      if (mounted) {
+        setState(() {
+          _currentStreakStatus = status;
+        });
+      }
+    } catch (e) {
+      print('Dashboard: Error fetching streak status: $e');
+    }
+  }
+
+
 
   @override
   void dispose() {
@@ -46,34 +126,45 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.surfaceLight,
-      body: FadeTransition(
-        opacity: _fadeAnimation,
-        child: CustomScrollView(
-          slivers: [
-            _buildModernHeader(),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.all(AppTheme.spacingMd),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-                    _buildQuickStats(),
-                    const SizedBox(height: AppTheme.spacingLg),
-                    _buildDailyProgress(),
-                    const SizedBox(height: AppTheme.spacingLg),
-                    _buildTodayProgram(),
-                    const SizedBox(height: AppTheme.spacingLg),
-                    _buildAISuggestions(),
-                    const SizedBox(height: AppTheme.spacingXl),
-                  ],
+    return Consumer<LeaderboardProvider>(
+      builder: (context, leaderboardProvider, child) {
+        if (leaderboardProvider.isLoading) {
+          return const DashboardSkeleton();
+        }
+
+        return Scaffold(
+          backgroundColor: AppTheme.surfaceLight,
+          body: FadeTransition(
+            opacity: _fadeAnimation,
+            child: CustomScrollView(
+              slivers: [
+                _buildModernHeader(),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppTheme.spacingMd),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildQuickStats(),
+                        const SizedBox(height: AppTheme.spacingLg),
+                        _buildQuickActionsGrid(),
+                        const SizedBox(height: AppTheme.spacingLg),
+                        _buildNextAppointmentWidget(),
+                        const SizedBox(height: AppTheme.spacingLg),
+                        _buildDailyProgress(),
+                        _buildLeagueStandingCard(),
+                        const SizedBox(height: AppTheme.spacingLg),
+                        _buildTodayProgram(),
+                        const SizedBox(height: AppTheme.spacingXl),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -81,11 +172,10 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
     return Consumer2<AuthProvider, LeaderboardProvider>(
       builder: (context, authProvider, leaderboardProvider, child) {
         final userName = authProvider.userName.split(' ').first;
-        final totalXP = leaderboardProvider.totalXp;
-        final currentStreak = leaderboardProvider.currentStreak;
-        
-        return SliverAppBar(
-          expandedHeight: 220,
+        final totalXP = _studentDashboardData?['totalXp'] ?? leaderboardProvider.totalXp;
+        final currentStreak = _studentDashboardData?['currentStreak'] ?? _currentStreakStatus?.currentStreak ?? 0;
+            return SliverAppBar(
+          expandedHeight: 250,
           floating: false,
           pinned: true,
           backgroundColor: AppTheme.primaryDark,
@@ -125,12 +215,13 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
                   SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.all(AppTheme.spacingMd),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Row(
-                              children: [
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -149,7 +240,7 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
                                       size: 16,
                                     ),
                                     const SizedBox(width: 6),
-                                Text(
+                                    Text(
                                       _getGreeting(),
                                       style: AppTheme.caption.copyWith(
                                         color: AppTheme.textOnDarkMuted,
@@ -158,9 +249,10 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
                                   ],
                                 ),
                               ),
+                              _buildNotificationBell(),
                             ],
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           Text(
                             'Merhaba, $userName! 👋',
                             style: AppTheme.heading1.copyWith(
@@ -173,9 +265,11 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
                             style: AppTheme.bodyMedium.copyWith(
                               color: AppTheme.textOnDarkMuted,
                             ),
-                            ),
-                            const SizedBox(height: 16),
-                          Row(
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
                             children: [
                               _GlassStatChip(
                                 icon: Icons.local_fire_department_rounded,
@@ -183,7 +277,6 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
                                 value: '$currentStreak',
                                 label: 'gün streak',
                               ),
-                              const SizedBox(width: 12),
                               _GlassStatChip(
                                 icon: Icons.star_rounded,
                                 iconColor: AppTheme.accentYellow,
@@ -212,12 +305,62 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
     return 'İyi akşamlar';
   }
 
+  Widget _buildNotificationBell() {
+    return Consumer<NotificationProvider>(
+      builder: (context, provider, _) {
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            IconButton(
+              icon: const Icon(
+                Icons.notifications_none_rounded,
+                color: Colors.white,
+                size: 26,
+              ),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const StudentNotificationsScreen(initialIndex: 0)),
+                );
+              },
+            ),
+            if (provider.unreadCount > 0)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: const BoxDecoration(
+                    color: Colors.redAccent,
+                    shape: BoxShape.circle,
+                  ),
+                  constraints: const BoxConstraints(
+                    minWidth: 16,
+                    minHeight: 16,
+                  ),
+                  child: Text(
+                    '${provider.unreadCount}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 8,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildQuickStats() {
     return Consumer<LeaderboardProvider>(
       builder: (context, leaderboardProvider, child) {
         final todayXP = leaderboardProvider.todayXp;
         final weekXP = leaderboardProvider.weekXp;
-        final rank = leaderboardProvider.userGeneralRank ?? 0;
+        final rank = _studentDashboardData?['leagueRank'] ?? leaderboardProvider.userGeneralRank ?? 0;
         
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -262,6 +405,128 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
       },
     );
   }
+
+  Widget _buildQuickActionsGrid() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Hızlı Erişim',
+          style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+        ),
+        const SizedBox(height: AppTheme.spacingMd),
+        Row(
+          children: [
+            Expanded(
+              child: _QuickActionCard(
+                title: 'Duyurular',
+                subtitle: 'Duyuru & Mesaj',
+                icon: Icons.campaign_rounded,
+                color: AppTheme.accentBlue,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const StudentAnnouncementsScreen(),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _QuickActionCard(
+                title: 'Ödevlerim',
+                subtitle: 'Ödev & Teslim',
+                icon: Icons.assignment_rounded,
+                color: AppTheme.accentGreen,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const StudentHomeworksScreen(),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _QuickActionCard(
+                title: 'Randevularım',
+                subtitle: 'Etüt Planla',
+                icon: Icons.calendar_month_rounded,
+                color: AppTheme.accentPurple,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const StudentAppointmentsScreen(),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _QuickActionCard(
+                title: 'Pomodoro',
+                subtitle: 'Odaklan & Çalış',
+                icon: Icons.timer_rounded,
+                color: AppTheme.accentOrange,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const PomodoroScreen(),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _QuickActionCard(
+                title: 'Okul Notları',
+                subtitle: 'Sınav & Karne',
+                icon: Icons.history_edu_rounded,
+                color: const Color(0xFFEC4899),
+                onTap: () {
+                  final authProvider = Provider.of<AuthProvider>(context, listen: false);
+                  final sId = int.tryParse(authProvider.user?.id ?? '') ?? 0;
+                  if (sId > 0) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => OfficialExamsScreen(
+                          studentId: sId,
+                          isParent: false,
+                          studentName: authProvider.user?.fullName,
+                        ),
+                      ),
+                    );
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Kullanıcı bilgisi alınamadı.')),
+                    );
+                  }
+                },
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: SizedBox.shrink(),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
 
   Widget _buildDailyProgress() {
     return Consumer<ProgramProvider>(
@@ -445,6 +710,7 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
   Widget _buildEmptyState() {
     return Container(
       padding: const EdgeInsets.all(AppTheme.spacingXl),
+      width: double.infinity,
       decoration: AppTheme.cardDecoration(
         borderRadius: AppTheme.radiusXl,
       ),
@@ -458,19 +724,19 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
               shape: BoxShape.circle,
             ),
             child: const Icon(
-              Icons.self_improvement_rounded,
+              Icons.calendar_month_rounded,
               size: 40,
               color: AppTheme.accentPurple,
             ),
           ),
           const SizedBox(height: AppTheme.spacingMd),
           Text(
-            'Bugün dinlenme günü! 🧘',
+            'Henüz Programın Yok',
             style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
           ),
           const SizedBox(height: 8),
           Text(
-            'Kendine zaman ayır veya eski konuları tekrar et',
+            'Yapay zeka asistanınla kendine özel\nbir çalışma programı oluştur!',
             style: AppTheme.bodyMedium.copyWith(color: AppTheme.textSecondary),
             textAlign: TextAlign.center,
           ),
@@ -479,56 +745,7 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
     );
   }
 
-  Widget _buildAISuggestions() {
-    return Consumer<ProgramProvider>(
-      builder: (context, programProvider, child) {
-        final recommendations = programProvider.todayRecommendations;
-        
-        return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-        children: [
-              Container(
-                  padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                    gradient: AppTheme.purpleGradient,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.auto_awesome_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  'AI Önerileri',
-                  style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
-              ),
-            ],
-          ),
-            const SizedBox(height: AppTheme.spacingMd),
-            ...recommendations.map((rec) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _AISuggestionCard(
-                title: rec.title,
-                description: rec.description,
-                duration: '${rec.estimatedTime} dk',
-                priority: rec.priority,
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const PomodoroScreen()),
-                  );
-                },
-              ),
-            )),
-          ],
-        );
-      },
-    );
-  }
+
 
   void _startSession(StudySession session, int index, ProgramProvider programProvider) {
     if (!session.isCompleted) {
@@ -550,6 +767,199 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
         ),
       );
     }
+  }
+  Widget _buildNextAppointmentWidget() {
+    if (_nextAppointment == null) {
+      return const SizedBox.shrink();
+    }
+
+    final apptDate = _nextAppointment!.appointmentDate;
+    final dateStr = apptDate != null 
+        ? '${apptDate.day}.${apptDate.month}.${apptDate.year}'
+        : 'Belirtilmedi';
+    final timeStr = _nextAppointment!.startTime ?? 'Belirtilmedi';
+    final teacherName = _nextAppointment!.teacherName;
+    final subject = _nextAppointment!.notes ?? 'Birebir Görüşme';
+
+    return GestureDetector(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const StudentAppointmentsScreen(),
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.all(AppTheme.spacingLg),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [AppTheme.accentPurple, Color(0xFF8B5CF6)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+          boxShadow: AppTheme.glowShadow(AppTheme.accentPurple),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.alarm_on_rounded, color: Colors.white, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Sıradaki Randevu', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                            const SizedBox(height: 2),
+                            Text(
+                              subject,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    'Yaklaşıyor',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 10),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Icon(Icons.person_rounded, color: Colors.white70, size: 14),
+                const SizedBox(width: 6),
+                Text(
+                  'Danışman: $teacherName',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.calendar_today_rounded, color: Colors.white70, size: 14),
+                    const SizedBox(width: 6),
+                    Text(
+                      '$dateStr - Saat: $timeStr',
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ],
+                ),
+                const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 16),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLeagueStandingCard() {
+    return Consumer<LeaderboardProvider>(
+      builder: (context, provider, child) {
+        final rank = provider.rankInLeague;
+        final total = provider.totalUsersInLeague;
+        final totalXp = provider.totalXp;
+
+        return Container(
+          margin: const EdgeInsets.only(top: 16),
+          padding: const EdgeInsets.all(AppTheme.spacingLg),
+          decoration: BoxDecoration(
+            color: AppTheme.cardLight,
+            borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+            boxShadow: AppTheme.softShadow,
+            border: Border.all(
+              color: AppTheme.accentPurple.withOpacity(0.12),
+              width: 1.5,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.accentPurple.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                ),
+                child: const Icon(
+                  Icons.emoji_events_rounded,
+                  color: AppTheme.accentYellow,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Lig Sıralaman',
+                      style: AppTheme.heading3.copyWith(
+                        color: AppTheme.textPrimary,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Toplam $totalXp XP ile $total öğrenci arasındasın',
+                      style: AppTheme.caption.copyWith(
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppTheme.accentPurple,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                ),
+                child: Text(
+                  rank > 0 ? '#$rank' : '-',
+                  style: AppTheme.bodyLarge.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -921,3 +1331,84 @@ class _AISuggestionCard extends StatelessWidget {
     );
   }
 }
+
+class _QuickActionCard extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _QuickActionCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          boxShadow: [
+            BoxShadow(
+              color: color.withOpacity(0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+          border: Border.all(
+            color: color.withOpacity(0.1),
+            width: 1,
+          ),
+        ),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.08),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: color,
+                size: 24,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              style: AppTheme.bodyLarge.copyWith(
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+                color: AppTheme.textPrimary,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: AppTheme.caption.copyWith(
+                color: AppTheme.textMuted,
+                fontSize: 9,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+

@@ -350,100 +350,121 @@ class _IntroPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingLg),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // Animated icon container
-          TweenAnimationBuilder<double>(
-            key: ValueKey(data.title),
-            tween: Tween(begin: 0.0, end: 1.0),
-            duration: const Duration(milliseconds: 600),
-            curve: Curves.elasticOut,
-            builder: (context, value, child) {
-              return Transform.scale(
-                scale: value,
-                child: Container(
-                  width: 160,
-                  height: 160,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: data.gradient,
-                    boxShadow: [
-                      BoxShadow(
-                        color: data.accentColor.withOpacity(0.3 + pulseValue * 0.2),
-                        blurRadius: 40 + pulseValue * 20,
-                        spreadRadius: pulseValue * 10,
-                      ),
+    final size = MediaQuery.of(context).size;
+    final iconSize = (size.height * 0.18).clamp(100.0, 160.0);
+    final topSpacing = (size.height * 0.04).clamp(10.0, 40.0);
+    final spacingAfterIcon = (size.height * 0.05).clamp(16.0, 48.0);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: constraints.maxHeight,
+            ),
+            child: IntrinsicHeight(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingLg),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(height: topSpacing),
+                    // Animated icon container
+                    TweenAnimationBuilder<double>(
+                      key: ValueKey(data.title),
+                      tween: Tween(begin: 0.0, end: 1.0),
+                      duration: const Duration(milliseconds: 600),
+                      curve: Curves.elasticOut,
+                      builder: (context, value, child) {
+                        return Transform.scale(
+                          scale: value,
+                          child: Container(
+                            width: iconSize,
+                            height: iconSize,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: data.gradient,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: data.accentColor.withOpacity(0.3 + pulseValue * 0.2),
+                                  blurRadius: 40 + pulseValue * 20,
+                                  spreadRadius: pulseValue * 10,
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              data.icon,
+                              size: iconSize * 0.5,
+                              color: Colors.white,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    SizedBox(height: spacingAfterIcon),
+                    // Title with animation
+                    TweenAnimationBuilder<double>(
+                      key: ValueKey('${data.title}_title'),
+                      tween: Tween(begin: 0.0, end: 1.0),
+                      duration: const Duration(milliseconds: 500),
+                      curve: Curves.easeOut,
+                      builder: (context, value, child) {
+                        return Transform.translate(
+                          offset: Offset(0, 30 * (1 - value)),
+                          child: Opacity(
+                            opacity: value,
+                            child: ShaderMask(
+                              shaderCallback: (bounds) => data.gradient.createShader(bounds),
+                              child: Text(
+                                data.title,
+                                style: AppTheme.heading1.copyWith(
+                                  color: Colors.white,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: AppTheme.spacingMd),
+                    // Subtitle with animation
+                    TweenAnimationBuilder<double>(
+                      key: ValueKey('${data.title}_subtitle'),
+                      tween: Tween(begin: 0.0, end: 1.0),
+                      duration: const Duration(milliseconds: 600),
+                      curve: Curves.easeOut,
+                      builder: (context, value, child) {
+                        return Transform.translate(
+                          offset: Offset(0, 30 * (1 - value)),
+                          child: Opacity(
+                            opacity: value,
+                            child: Text(
+                              data.subtitle,
+                              style: AppTheme.bodyLarge.copyWith(
+                                color: AppTheme.textOnDarkMuted,
+                                height: 1.6,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    // Feature highlights for non-last pages
+                    if (!isLastPage) ...[
+                      const SizedBox(height: AppTheme.spacingXl),
+                      _buildFeatureHighlight(),
                     ],
-                  ),
-                  child: Icon(
-                    data.icon,
-                    size: 80,
-                    color: Colors.white,
-                  ),
+                    SizedBox(height: topSpacing),
+                  ],
                 ),
-              );
-            },
+              ),
+            ),
           ),
-          const SizedBox(height: AppTheme.spacing2Xl),
-          // Title with animation
-          TweenAnimationBuilder<double>(
-            key: ValueKey('${data.title}_title'),
-            tween: Tween(begin: 0.0, end: 1.0),
-            duration: const Duration(milliseconds: 500),
-            curve: Curves.easeOut,
-            builder: (context, value, child) {
-              return Transform.translate(
-                offset: Offset(0, 30 * (1 - value)),
-                child: Opacity(
-                  opacity: value,
-                  child: ShaderMask(
-                    shaderCallback: (bounds) => data.gradient.createShader(bounds),
-                    child: Text(
-                      data.title,
-                      style: AppTheme.heading1.copyWith(
-                        color: Colors.white,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: AppTheme.spacingMd),
-          // Subtitle with animation
-          TweenAnimationBuilder<double>(
-            key: ValueKey('${data.title}_subtitle'),
-            tween: Tween(begin: 0.0, end: 1.0),
-            duration: const Duration(milliseconds: 600),
-            curve: Curves.easeOut,
-            builder: (context, value, child) {
-              return Transform.translate(
-                offset: Offset(0, 30 * (1 - value)),
-                child: Opacity(
-                  opacity: value,
-                  child: Text(
-                    data.subtitle,
-                    style: AppTheme.bodyLarge.copyWith(
-                      color: AppTheme.textOnDarkMuted,
-                      height: 1.6,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              );
-            },
-          ),
-          // Feature highlights for non-last pages
-          if (!isLastPage) ...[
-            const SizedBox(height: AppTheme.spacingXl),
-            _buildFeatureHighlight(),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 

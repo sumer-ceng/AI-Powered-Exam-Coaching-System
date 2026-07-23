@@ -1,119 +1,78 @@
 import 'package:flutter/material.dart';
+import '../services/study_program_service.dart';
+import '../models/study_schedule_model.dart';
+import '../services/api_service.dart'; // Make sure ApiService is available if needed for manual token checks
 
 class ProgramProvider extends ChangeNotifier {
-  // Mock data - AI API olmadığı için
-  final Map<String, List<StudySession>> _weeklyProgram = {
-    'Pazartesi': [
-      StudySession(
-        subject: 'Matematik',
-        topic: 'Fonksiyonlar',
-        duration: 60,
-        type: 'video',
-        isCompleted: false,
-        difficulty: 'Orta',
-      ),
-      StudySession(
-        subject: 'Türkçe',
-        topic: 'Paragraf',
-        duration: 45,
-        type: 'practice',
-        isCompleted: true,
-        difficulty: 'Kolay',
-      ),
-    ],
-    'Salı': [
-      StudySession(
-        subject: 'Fizik',
-        topic: 'Hareket',
-        duration: 50,
-        type: 'theory',
-        isCompleted: false,
-        difficulty: 'Zor',
-      ),
-      StudySession(
-        subject: 'Kimya',
-        topic: 'Asitler ve Bazlar',
-        duration: 40,
-        type: 'practice',
-        isCompleted: false,
-        difficulty: 'Orta',
-      ),
-    ],
-    'Çarşamba': [
-      StudySession(
-        subject: 'Biyoloji',
-        topic: 'Hücre',
-        duration: 55,
-        type: 'video',
-        isCompleted: false,
-        difficulty: 'Orta',
-      ),
-      StudySession(
-        subject: 'Matematik',
-        topic: 'Türev',
-        duration: 70,
-        type: 'practice',
-        isCompleted: false,
-        difficulty: 'Zor',
-      ),
-    ],
-    'Perşembe': [
-      StudySession(
-        subject: 'Tarih',
-        topic: 'Osmanlı Devleti',
-        duration: 45,
-        type: 'reading',
-        isCompleted: false,
-        difficulty: 'Kolay',
-      ),
-      StudySession(
-        subject: 'Coğrafya',
-        topic: 'İklim',
-        duration: 35,
-        type: 'theory',
-        isCompleted: false,
-        difficulty: 'Kolay',
-      ),
-    ],
-    'Cuma': [
-      StudySession(
-        subject: 'Deneme Sınavı',
-        topic: 'TYT Deneme',
-        duration: 135,
-        type: 'exam',
-        isCompleted: false,
-        difficulty: 'Zor',
-      ),
-    ],
-    'Cumartesi': [
-      StudySession(
-        subject: 'Matematik',
-        topic: 'Tekrar',
-        duration: 90,
-        type: 'practice',
-        isCompleted: false,
-        difficulty: 'Orta',
-      ),
-      StudySession(
-        subject: 'Fen Bilimleri',
-        topic: 'Genel Tekrar',
-        duration: 60,
-        type: 'practice',
-        isCompleted: false,
-        difficulty: 'Orta',
-      ),
-    ],
-    'Pazar': [
-      StudySession(
-        subject: 'Dinlenme',
-        topic: 'Serbest Zaman',
-        duration: 30,
-        type: 'rest',
-        isCompleted: false,
-        difficulty: 'Kolay',
-      ),
-    ],
+  final StudyProgramService _programService = StudyProgramService();
+  bool _isLoading = false;
+  bool get isLoading => _isLoading;
+
+  Map<String, List<StudySession>> _weeklyProgram = {
+    'Pazartesi': [],
+    'Salı': [],
+    'Çarşamba': [],
+    'Perşembe': [],
+    'Cuma': [],
+    'Cumartesi': [],
+    'Pazar': [],
   };
+
+  // Yeni metod: Backend'den aktif programı çeker ve state'i günceller
+  Future<void> fetchActiveSchedule() async {
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final List<StudySchedule> schedules = await _programService.getActiveSchedule();
+      
+      // Temizle
+      _weeklyProgram = {
+        'Pazartesi': [],
+        'Salı': [],
+        'Çarşamba': [],
+        'Perşembe': [],
+        'Cuma': [],
+        'Cumartesi': [],
+        'Pazar': [],
+      };
+
+      for (var schedule in schedules) {
+        final session = StudySession(
+          subject: schedule.subjectName,
+          topic: schedule.topic ?? schedule.subjectShortName,
+          duration: schedule.durationMinutes,
+          type: _determineType(schedule.subjectName), // Basit bir kural
+          isCompleted: false, // Backend'de tamamlama flag'i varsa eklenebilir
+          difficulty: 'Orta', 
+        );
+        
+        // Backend'den 0-Pazar, 1-Pazartesi dönüyor olabilir, veya String olarak dönüyor.
+        // Bizim DayName property'miz "Pazartesi" şeklinde düzgün gelmeli. 
+        // Ancak Culture farkı vs nedeniyle maplerken güvenli bir yöntem:
+        final List<String> weekdays = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+        
+        // Backend dayOfWeek 0=Pazar, 1=Pazartesi, ..., 6=Cumartesi
+        final dayStr = weekdays[schedule.dayOfWeek];
+
+        if (_weeklyProgram.containsKey(dayStr)) {
+            _weeklyProgram[dayStr]!.add(session);
+        }
+      }
+    } catch (e) {
+      print('Program çekilirken hata: $e');
+      // Uygulama çökmüyor, liste boş kalacak. Veya toast mesaj eklenebilir (UI tarafında).
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  String _determineType(String subject) {
+    if (subject.toLowerCase().contains("matematik") || subject.toLowerCase().contains("fizik")) return 'practice';
+    if (subject.toLowerCase().contains("türkçe") || subject.toLowerCase().contains("tarih")) return 'theory';
+    return 'video';
+  }
 
   String get todayName {
     final weekdays = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
@@ -181,7 +140,7 @@ class ProgramProvider extends ChangeNotifier {
     return progress;
   }
 
-  // Öncelikli konular (AI önerisine göre)
+  // Öncelikli konular
   List<String> get priorityTopics {
     return [
       'Fonksiyonlar - Matematik',

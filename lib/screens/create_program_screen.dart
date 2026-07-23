@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../models/subject_model.dart';
+import '../models/study_schedule_model.dart';
+import '../services/subject_service.dart';
+import '../services/study_program_service.dart';
+import 'home_shell.dart';
+import 'package:provider/provider.dart';
 
 class CreateProgramScreen extends StatefulWidget {
   const CreateProgramScreen({super.key});
@@ -12,9 +18,16 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
     with SingleTickerProviderStateMixin {
   int currentStep = 0;
   List<List<int>> selectedHours = List.generate(7, (index) => <int>[]);
-  List<String> selectedSubjects = [];
+  List<Subject> allSubjects = [];
+  List<Subject> selectedSubjects = [];
   Map<String, List<String>> selectedTopics = {};
+  bool isLoading = true;
+  bool isGenerating = false;
+  String selectedExamType = 'TYT';
   
+  final SubjectService _subjectService = SubjectService();
+  final StudyProgramService _programService = StudyProgramService();
+
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
 
@@ -22,22 +35,20 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
     'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'
   ];
 
-  final List<String> subjects = [
-    'Matematik', 'Türkçe', 'Fizik', 'Kimya', 'Biyoloji', 
-    'Tarih', 'Coğrafya', 'Felsefe', 'İngilizce', 'Edebiyat'
-  ];
-
+  // Hardcoded topics for now as backend doesn't provide them yet
   final Map<String, List<String>> subjectTopics = {
-    'Matematik': ['Fonksiyonlar', 'Türev', 'İntegral', 'Limit', 'Analitik Geometri', 'Trigonometri'],
-    'Türkçe': ['Paragraf', 'Dil Bilgisi', 'Yapı Bilgisi', 'Anlam Bilgisi', 'Çizgi Roman'],
-    'Fizik': ['Hareket', 'Kuvvet', 'Enerji', 'Elektrik', 'Manyetizma', 'Optik'],
-    'Kimya': ['Atom', 'Bağlar', 'Asit-Baz', 'Elektrokimya', 'Organik Kimya', 'Çözelti'],
+    'Matematik': ['Fonksiyonlar', 'Türev', 'İntegral', 'Limit', 'Analitik Geometri', 'Trigonometri', 'Polinomlar', 'İkinci Dereceden Denklemler'],
+    'Türkçe': ['Paragraf', 'Dil Bilgisi', 'Yapı Bilgisi', 'Anlam Bilgisi', 'Çizgi Roman', 'Yazım Kuralları'],
+    'Fizik': ['Hareket', 'Kuvvet', 'Enerji', 'Elektrik', 'Manyetizma', 'Optik', 'Modern Fizik'],
+    'Kimya': ['Atom', 'Bağlar', 'Asit-Baz', 'Elektrokimya', 'Organik Kimya', 'Çözeltiler'],
     'Biyoloji': ['Hücre', 'Genetik', 'Ekoloji', 'Sinir Sistemi', 'Dolaşım Sistemi', 'Hormonlar'],
     'Tarih': ['Osmanlı', 'Cumhuriyet', 'Dünya Savaşları', 'İlk Çağ', 'Orta Çağ', 'Yakın Çağ'],
     'Coğrafya': ['Fiziki Coğrafya', 'Beşeri Coğrafya', 'Türkiye Coğrafyası', 'İklim', 'Nüfus'],
     'Felsefe': ['Mantık', 'Bilgi Felsefesi', 'Ahlak', 'Siyaset Felsefesi', 'Din Felsefesi'],
     'İngilizce': ['Grammar', 'Vocabulary', 'Reading', 'Listening', 'Writing', 'Speaking'],
     'Edebiyat': ['Divan Edebiyatı', 'Tanzimat', 'Servet-i Fünun', 'Cumhuriyet Dönemi', 'Çağdaş Edebiyat'],
+    'Geometri': ['Üçgenler', 'Çokgenler', 'Çember', 'Katı Cisimler'],
+    'Din Kültürü': ['İnanç', 'İbadet', 'Ahlak', 'Hz. Muhammed'],
   };
 
   final List<_StepInfo> _steps = const [
@@ -75,7 +86,90 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
       curve: Curves.easeOut,
     );
     _animationController.forward();
+    _loadSubjects();
   }
+
+  Future<void> _loadSubjects() async {
+    try {
+      final subjects = await _subjectService.getSubjects();
+      setState(() {
+        allSubjects = subjects;
+        isLoading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Dersler yüklenirken hata oluştu: $e')),
+        );
+        setState(() => isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _generateProgram() async {
+    setState(() => isGenerating = true);
+
+    try {
+      // 1. Availability
+      List<DailyAvailability> availability = [];
+      for (int i = 0; i < selectedHours.length; i++) {
+        if (selectedHours[i].isNotEmpty) {
+          availability.add(DailyAvailability(
+            dayOfWeek: i,
+            timeSlots: selectedHours[i].map((h) => '${h.toString().padLeft(2, '0')}:00').toList(),
+          ));
+        }
+      }
+
+      // 2. Preferences
+      List<SubjectPreference> preferences = [];
+      for (var subject in selectedSubjects) {
+        preferences.add(SubjectPreference(
+          subjectId: subject.id,
+          subjectName: subject.name,
+          selectedTopics: selectedTopics[subject.name] ?? [],
+        ));
+      }
+
+      final request = GenerateScheduleRequest(
+        weeklyAvailability: availability,
+        subjectPreferences: preferences,
+        examType: selectedExamType,
+        weakTopics: const [],
+      );
+
+      final schedule = await _programService.generateSchedule(request);
+
+      if (mounted) {
+        if (schedule.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Program oluşturuldu ama ders bulunamadı.')),
+          );
+          return;
+        }
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ders programın oluşturuldu ve kaydedildi.')),
+        );
+
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder: (context) => const HomeShell(initialIndex: 0),
+          ),
+          (route) => false,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Program oluşturulamadı: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isGenerating = false);
+    }
+  }
+
 
   @override
   void dispose() {
@@ -451,7 +545,9 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
           const SizedBox(height: 20),
           
           // Subjects Grid
-          GridView.builder(
+          isLoading 
+            ? const Center(child: CircularProgressIndicator())
+            : GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -460,9 +556,9 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
               crossAxisSpacing: 12,
               mainAxisSpacing: 12,
             ),
-            itemCount: subjects.length,
+            itemCount: allSubjects.length,
             itemBuilder: (context, index) {
-              return _buildSubjectCard(subjects[index]);
+              return _buildSubjectCard(allSubjects[index]);
             },
           ),
           const SizedBox(height: 80),
@@ -471,16 +567,16 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
     );
   }
 
-  Widget _buildSubjectCard(String subject) {
+  Widget _buildSubjectCard(Subject subject) {
     bool isSelected = selectedSubjects.contains(subject);
-    final color = _getSubjectColor(subject);
+    final color = _getSubjectColor(subject.name);
     
     return GestureDetector(
       onTap: () {
         setState(() {
           if (isSelected) {
             selectedSubjects.remove(subject);
-            selectedTopics.remove(subject);
+            selectedTopics.remove(subject.name);
           } else {
             selectedSubjects.add(subject);
           }
@@ -512,7 +608,7 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
-                _getSubjectIcon(subject),
+                _getSubjectIcon(subject.name),
                 size: 20,
                 color: isSelected ? Colors.white : color,
               ),
@@ -520,7 +616,7 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                subject,
+                subject.name,
                 style: AppTheme.bodySmall.copyWith(
                   fontWeight: FontWeight.w600,
                   color: isSelected ? Colors.white : AppTheme.textPrimary,
@@ -634,7 +730,7 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
               ),
             )
           else
-            for (String subject in selectedSubjects) ...[
+            for (var subject in selectedSubjects) ...[
               _buildSubjectTopicSection(subject),
               const SizedBox(height: 16),
             ],
@@ -644,10 +740,18 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
     );
   }
 
-  Widget _buildSubjectTopicSection(String subject) {
-    List<String> topics = subjectTopics[subject] ?? [];
-    List<String> selectedSubjectTopics = selectedTopics[subject] ?? [];
-    final color = _getSubjectColor(subject);
+  Widget _buildSubjectTopicSection(Subject subject) {
+    // Topic listesini subject adına göre al, yoksa boş liste
+    // Not: Gerçek API'de topics subject içinde yoksa manuel mapping kullanıyoruz
+    // Eğer konu bulamazsak genel konuları göster veya boş bırak
+    List<String> topics = subjectTopics[subject.name] ?? 
+                          subjectTopics.entries.firstWhere(
+                            (e) => subject.name.contains(e.key), 
+                            orElse: () => MapEntry('', [])
+                          ).value;
+                          
+    List<String> selectedSubjectTopics = selectedTopics[subject.name] ?? [];
+    final color = _getSubjectColor(subject.name);
     
     return Container(
       decoration: AppTheme.cardDecoration(
@@ -673,7 +777,7 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
                     color: color,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(_getSubjectIcon(subject), size: 20, color: Colors.white),
+                  child: Icon(_getSubjectIcon(subject.name), size: 20, color: Colors.white),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -681,7 +785,7 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        subject,
+                        subject.name,
                         style: AppTheme.bodyLarge.copyWith(
                           fontWeight: FontWeight.w600,
                           color: AppTheme.textPrimary,
@@ -698,9 +802,9 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
                   onPressed: () {
                     setState(() {
                       if (selectedSubjectTopics.length == topics.length) {
-                        selectedTopics[subject] = [];
+                        selectedTopics[subject.name] = [];
                       } else {
-                        selectedTopics[subject] = List.from(topics);
+                        selectedTopics[subject.name] = List.from(topics);
                       }
                     });
                   },
@@ -720,7 +824,7 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
             child: Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: topics.map((topic) => _buildTopicChip(subject, topic, color)).toList(),
+              children: topics.map((topic) => _buildTopicChip(subject.name, topic, color)).toList(),
             ),
           ),
         ],
@@ -813,6 +917,76 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
           ),
           const SizedBox(height: 24),
           
+          // Exam Type Selection
+          Container(
+            padding: const EdgeInsets.all(AppTheme.spacingLg),
+            decoration: AppTheme.cardDecoration(
+              borderRadius: AppTheme.radiusXl,
+              shadow: AppTheme.cardShadow,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        gradient: AppTheme.blueGradient,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.school_rounded, color: Colors.white, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Hedef Sınav',
+                      style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  value: selectedExamType,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: AppTheme.surfaceLight,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                      borderSide: BorderSide(color: AppTheme.textMuted.withOpacity(0.2)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                      borderSide: BorderSide(color: AppTheme.textMuted.withOpacity(0.2)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                      borderSide: BorderSide(color: AppTheme.accentBlue),
+                    ),
+                  ),
+                  dropdownColor: AppTheme.cardLight,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppTheme.textSecondary),
+                  style: AppTheme.bodyMedium.copyWith(color: AppTheme.textPrimary),
+                  items: const [
+                    DropdownMenuItem(value: 'TYT', child: Text('TYT (Temel Yeterlilik Testi)')),
+                    DropdownMenuItem(value: 'SAYISAL', child: Text('AYT Sayısal')),
+                    DropdownMenuItem(value: 'EA', child: Text('AYT Eşit Ağırlık')),
+                    DropdownMenuItem(value: 'SOZEL', child: Text('AYT Sözel')),
+                    DropdownMenuItem(value: 'DIL', child: Text('YDT (Yabancı Dil)')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() {
+                        selectedExamType = value;
+                      });
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          
           // Summary Card
           Container(
             padding: const EdgeInsets.all(AppTheme.spacingLg),
@@ -888,7 +1062,7 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
                   spacing: 8,
                   runSpacing: 8,
                   children: selectedSubjects.map((subject) {
-                    final color = _getSubjectColor(subject);
+                    final color = _getSubjectColor(subject.name);
                     return Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
@@ -899,10 +1073,10 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(_getSubjectIcon(subject), size: 16, color: color),
+                          Icon(_getSubjectIcon(subject.name), size: 16, color: color),
                           const SizedBox(width: 6),
                           Text(
-                            subject,
+                            subject.name,
                             style: AppTheme.caption.copyWith(
                               color: color,
                               fontWeight: FontWeight.w600,
@@ -1065,7 +1239,13 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
                       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                     ),
                   ),
-                  child: Row(
+                  child: isGenerating
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
@@ -1117,27 +1297,8 @@ class _CreateProgramScreenState extends State<CreateProgramScreen>
         _animateStepChange();
       });
     } else {
-      _createProgram();
+      _generateProgram();
     }
-  }
-
-  void _createProgram() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Program başarıyla oluşturuldu! 🎉'),
-        backgroundColor: AppTheme.accentGreen,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-        ),
-      ),
-    );
-    
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) {
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
-    });
   }
 
   int _getTotalSelectedHours() {

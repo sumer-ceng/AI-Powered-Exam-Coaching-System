@@ -67,8 +67,18 @@ class ApiService {
             },
           );
 
-      print('API Response: ${response.statusCode} - ${response.body}');
-      return response;
+      final decodedBody = utf8.decode(response.bodyBytes);
+      final utf8Response = http.Response(
+        decodedBody,
+        response.statusCode,
+        headers: response.headers,
+        isRedirect: response.isRedirect,
+        persistentConnection: response.persistentConnection,
+        request: response.request,
+      );
+
+      print('API Response: ${utf8Response.statusCode} - ${utf8Response.body}');
+      return utf8Response;
     } on SocketException catch (e) {
       print('API Socket Error: ${e.message}');
       rethrow;
@@ -109,8 +119,18 @@ class ApiService {
             },
           );
 
-      print('API Response: ${response.statusCode} - ${response.body}');
-      return response;
+      final decodedBody = utf8.decode(response.bodyBytes);
+      final utf8Response = http.Response(
+        decodedBody,
+        response.statusCode,
+        headers: response.headers,
+        isRedirect: response.isRedirect,
+        persistentConnection: response.persistentConnection,
+        request: response.request,
+      );
+
+      print('API Response: ${utf8Response.statusCode} - ${utf8Response.body}');
+      return utf8Response;
     } on SocketException catch (e) {
       print('API Socket Error: ${e.message}');
       rethrow;
@@ -151,8 +171,18 @@ class ApiService {
             },
           );
 
-      print('API Response: ${response.statusCode} - ${response.body}');
-      return response;
+      final decodedBody = utf8.decode(response.bodyBytes);
+      final utf8Response = http.Response(
+        decodedBody,
+        response.statusCode,
+        headers: response.headers,
+        isRedirect: response.isRedirect,
+        persistentConnection: response.persistentConnection,
+        request: response.request,
+      );
+
+      print('API Response: ${utf8Response.statusCode} - ${utf8Response.body}');
+      return utf8Response;
     } on SocketException catch (e) {
       print('API Socket Error: ${e.message}');
       rethrow;
@@ -187,8 +217,18 @@ class ApiService {
             },
           );
 
-      print('API Response: ${response.statusCode} - ${response.body}');
-      return response;
+      final decodedBody = utf8.decode(response.bodyBytes);
+      final utf8Response = http.Response(
+        decodedBody,
+        response.statusCode,
+        headers: response.headers,
+        isRedirect: response.isRedirect,
+        persistentConnection: response.persistentConnection,
+        request: response.request,
+      );
+
+      print('API Response: ${utf8Response.statusCode} - ${utf8Response.body}');
+      return utf8Response;
     } on SocketException catch (e) {
       print('API Socket Error: ${e.message}');
       rethrow;

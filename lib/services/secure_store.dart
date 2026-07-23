@@ -6,6 +6,7 @@ class SecureStore {
   static const String _accessTokenKey = 'accessToken';
   static const String _refreshTokenKey = 'refreshToken';
   static const String _userInfoKey = 'userInfo';
+  static const String _studentIdKey = 'parentStudentId'; // For parent panel
 
   static Future<void> saveTokens(String accessToken, {String? refresh}) async { 
     await _storage.write(key: _accessTokenKey, value: accessToken);
@@ -28,6 +29,14 @@ class SecureStore {
 
   static Future<String?> getUserInfo() async {
     return await _storage.read(key: _userInfoKey);
+  }
+
+  static Future<void> saveStudentId(String studentId) async {
+    await _storage.write(key: _studentIdKey, value: studentId);
+  }
+
+  static Future<String?> getStudentId() async {
+    return await _storage.read(key: _studentIdKey);
   }
 
   static Future<void> clear() async {

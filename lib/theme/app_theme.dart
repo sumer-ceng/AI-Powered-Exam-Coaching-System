@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// CoMentor Modern Design System
 class AppTheme {
@@ -23,9 +24,7 @@ class AppTheme {
   static const Color info = Color(0xFF3B82F6);
   
   // Yüzey Renkleri
-  static const Color surfaceDark = Color(0xFF1E1E2E);
   static const Color surfaceLight = Color(0xFFF8FAFC);
-  static const Color cardDark = Color(0xFF262639);
   static const Color cardLight = Color(0xFFFFFFFF);
   
   // Metin Renkleri
@@ -205,6 +204,72 @@ class AppTheme {
     gradient: gradient,
     borderRadius: BorderRadius.circular(borderRadius),
   );
+
+  static ThemeData get lightTheme {
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      scaffoldBackgroundColor: surfaceLight,
+      primaryColor: accentPurple,
+      fontFamily: fontFamily,
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        foregroundColor: textPrimary,
+        elevation: 0,
+        centerTitle: true,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
+      ),
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: accentPurple,
+        primary: accentPurple,
+        secondary: accentBlue,
+        surface: surfaceLight,
+        brightness: Brightness.light,
+      ),
+      elevatedButtonTheme: _elevatedButtonTheme,
+      inputDecorationTheme: _lightInputDecorationTheme,
+      snackBarTheme: _snackBarTheme,
+    );
+  }
+
+
+  static final ElevatedButtonThemeData _elevatedButtonTheme = ElevatedButtonThemeData(
+    style: ElevatedButton.styleFrom(
+      backgroundColor: accentPurple,
+      foregroundColor: Colors.white,
+      elevation: 0,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radiusMd),
+      ),
+    ),
+  );
+
+  static final SnackBarThemeData _snackBarTheme = SnackBarThemeData(
+    behavior: SnackBarBehavior.floating,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(radiusSm),
+    ),
+  );
+
+  static final InputDecorationTheme _lightInputDecorationTheme = InputDecorationTheme(
+    filled: true,
+    fillColor: surfaceLight,
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(radiusMd),
+      borderSide: BorderSide.none,
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(radiusMd),
+      borderSide: BorderSide(color: textMuted.withOpacity(0.2)),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(radiusMd),
+      borderSide: const BorderSide(color: accentPurple, width: 2),
+    ),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+  );
+
 }
 
 /// Ders Renkleri

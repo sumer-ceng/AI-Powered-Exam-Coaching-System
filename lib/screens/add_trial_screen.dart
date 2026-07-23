@@ -476,7 +476,7 @@ class _AddTrialScreenState extends State<AddTrialScreen> {
                         controller: controllers['correct'],
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
-                          labelText: 'D',
+                          labelText: 'Doğru',
                           hintText: '0',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
@@ -502,7 +502,7 @@ class _AddTrialScreenState extends State<AddTrialScreen> {
                         controller: controllers['wrong'],
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
-                          labelText: 'Y',
+                          labelText: 'Yanlış',
                           hintText: '0',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),

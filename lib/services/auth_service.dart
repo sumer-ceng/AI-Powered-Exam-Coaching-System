@@ -128,6 +128,177 @@ class AuthService {
     }
   }
 
+  Future<AuthResponse> parentLogin({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final request = LoginRequest(email: email, password: password);
+      final response = await _apiService.post(
+        '/api/ParentAuth/login',
+        request.toJson(),
+      );
+
+      if (response.statusCode == 401 || response.statusCode == 400 || response.statusCode == 403) {
+        try {
+          final errorData = jsonDecode(response.body) as Map<String, dynamic>;
+          final errorMessage = errorData['message'] ?? errorData['Message'] ?? 'Veli girişi başarısız';
+          throw Exception(errorMessage);
+        } catch (e) {
+          if (e is Exception) rethrow;
+          throw Exception('Veli girişi başarısız');
+        }
+      }
+
+      final authResponse = _apiService.handleResponse<AuthResponse>(
+        response,
+        (data) => AuthResponse.fromJson(data),
+      );
+
+      if (authResponse.token.isEmpty) {
+        throw Exception('Token alınamadı');
+      }
+
+      _apiService.setAuthToken(authResponse.token);
+      return authResponse;
+    } catch (e) {
+      throw Exception('Veli giriş hatası: ${e.toString()}');
+    }
+  }
+
+  Future<AuthResponse> parentRegister({
+    required String name,
+    required String surname,
+    required String email,
+    required String password,
+    required int studentId,
+  }) async {
+    try {
+      final request = ParentRegisterRequest(
+        email: email,
+        password: password,
+        name: name,
+        surname: surname,
+        studentId: studentId,
+      );
+
+      final response = await _apiService.post(
+        '/api/ParentAuth/register',
+        request.toJson(),
+      );
+
+      if (response.statusCode == 400 || response.statusCode == 409 || response.statusCode == 401 || response.statusCode == 403) {
+        try {
+          final errorData = jsonDecode(response.body) as Map<String, dynamic>;
+          final errorMessage = errorData['message'] ?? errorData['Message'] ?? 'Veli kaydı başarısız';
+          throw Exception(errorMessage);
+        } catch (e) {
+          if (e is Exception) rethrow;
+          throw Exception('Veli kaydı başarısız');
+        }
+      }
+
+      final authResponse = _apiService.handleResponse<AuthResponse>(
+        response,
+        (data) => AuthResponse.fromJson(data),
+      );
+
+      if (authResponse.token.isEmpty) {
+        throw Exception('Token alınamadı');
+      }
+
+      _apiService.setAuthToken(authResponse.token);
+      return authResponse;
+    } catch (e) {
+      throw Exception('Veli kayıt hatası: ${e.toString()}');
+    }
+  }
+
+  Future<AuthResponse> teacherLogin({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final request = LoginRequest(email: email, password: password);
+      final response = await _apiService.post(
+        '/api/StaffAuth/login',
+        request.toJson(),
+      );
+
+      if (response.statusCode == 401 || response.statusCode == 400 || response.statusCode == 403) {
+        try {
+          final errorData = jsonDecode(response.body) as Map<String, dynamic>;
+          final errorMessage = errorData['message'] ?? errorData['Message'] ?? 'Personel girişi başarısız';
+          throw Exception(errorMessage);
+        } catch (e) {
+          if (e is Exception) rethrow;
+          throw Exception('Personel girişi başarısız');
+        }
+      }
+
+      final authResponse = _apiService.handleResponse<AuthResponse>(
+        response,
+        (data) => AuthResponse.fromJson(data),
+      );
+
+      if (authResponse.token.isEmpty) {
+        throw Exception('Token alınamadı');
+      }
+
+      _apiService.setAuthToken(authResponse.token);
+      return authResponse;
+    } catch (e) {
+      throw Exception('Personel giriş hatası: ${e.toString()}');
+    }
+  }
+
+  Future<AuthResponse> teacherRegister({
+    required String name,
+    required String surname,
+    required String email,
+    required String password,
+  }) async {
+    throw Exception('Öğretmen kaydı sadece rehberlik panelinden yapılabilir.');
+  }
+
+  Future<AuthResponse> superAdminLogin({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final request = LoginRequest(email: email, password: password);
+      final response = await _apiService.post(
+        '/api/SystemAdminAuth/login',
+        request.toJson(),
+      );
+
+      if (response.statusCode == 401 || response.statusCode == 400 || response.statusCode == 403) {
+        try {
+          final errorData = jsonDecode(response.body) as Map<String, dynamic>;
+          final errorMessage = errorData['message'] ?? errorData['Message'] ?? 'Sistem Admin girişi başarısız';
+          throw Exception(errorMessage);
+        } catch (e) {
+          if (e is Exception) rethrow;
+          throw Exception('Sistem Admin girişi başarısız');
+        }
+      }
+
+      final authResponse = _apiService.handleResponse<AuthResponse>(
+        response,
+        (data) => AuthResponse.fromJson(data),
+      );
+
+      if (authResponse.token.isEmpty) {
+        throw Exception('Token alınamadı');
+      }
+
+      _apiService.setAuthToken(authResponse.token);
+      return authResponse;
+    } catch (e) {
+      throw Exception('Sistem Admin giriş hatası: ${e.toString()}');
+    }
+  }
+
   /// Logout - Token'ı temizle
   void logout() {
     _apiService.clearAuthToken();

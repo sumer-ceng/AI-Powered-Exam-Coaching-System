@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 import 'home_shell.dart';
+import '../features/parent_panel/presentation/screens/parent_main_shell.dart';
+import '../features/parent_panel/presentation/screens/parent_auth_screen.dart';
+import '../features/teacher_panel/presentation/screens/teacher_main_shell.dart';
+import '../features/teacher_panel/presentation/screens/super_admin_main_shell.dart';
+import '../features/teacher_panel/presentation/screens/teacher_auth_screen.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state_provider.dart';
 import '../providers/auth_provider.dart';
@@ -12,8 +17,7 @@ class AuthScreen extends StatefulWidget {
   State<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
-  late TabController _tabController;
+class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateMixin {
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
 
@@ -21,26 +25,11 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   final _loginPasswordController = TextEditingController();
   final _loginFormKey = GlobalKey<FormState>();
   bool _loginObscurePassword = true;
-
-  final _registerNameController = TextEditingController();
-  final _registerSurnameController = TextEditingController();
-  final _registerEmailController = TextEditingController();
-  final _registerPasswordController = TextEditingController();
-  final _registerConfirmPasswordController = TextEditingController();
-  final _registerFormKey = GlobalKey<FormState>();
-  bool _registerObscurePassword = true;
-  bool _registerObscureConfirmPassword = true;
-
   bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(
-      length: 2, 
-      vsync: this,
-      animationDuration: const Duration(milliseconds: 300),
-    );
     _animationController = AnimationController(
       duration: const Duration(milliseconds: 800),
       vsync: this,
@@ -54,15 +43,9 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    _tabController.dispose();
     _animationController.dispose();
     _loginEmailController.dispose();
     _loginPasswordController.dispose();
-    _registerNameController.dispose();
-    _registerSurnameController.dispose();
-    _registerEmailController.dispose();
-    _registerPasswordController.dispose();
-    _registerConfirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -70,7 +53,11 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     if (_loginFormKey.currentState!.validate()) {
       setState(() => _isLoading = true);
       final auth = Provider.of<AuthProvider>(context, listen: false);
-      await auth.login(_loginEmailController.text.trim(), _loginPasswordController.text);
+      await auth.login(
+        _loginEmailController.text.trim(),
+        _loginPasswordController.text,
+        asParent: false,
+      );
       
       if (!mounted) return;
       setState(() => _isLoading = false);
@@ -93,9 +80,23 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
             ),
           ),
         );
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeShell()),
-        );
+        if (auth.isSuperAdmin) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const SuperAdminMainShell()),
+          );
+        } else if (auth.isParent) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const ParentMainShell()),
+          );
+        } else if (auth.isTeacher) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const TeacherMainShell()),
+          );
+        } else {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const HomeShell()),
+          );
+        }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -117,62 +118,6 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> _register() async {
-    if (_registerFormKey.currentState!.validate()) {
-      setState(() => _isLoading = true);
-      final auth = Provider.of<AuthProvider>(context, listen: false);
-      await auth.register(
-        _registerNameController.text.trim(),
-        _registerEmailController.text.trim(),
-        _registerPasswordController.text,
-        surname: _registerSurnameController.text.trim(),
-      );
-      
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      
-      if (auth.loggedIn) {
-        Provider.of<AppStateProvider>(context, listen: false).login();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Row(
-              children: [
-                Icon(Icons.celebration_rounded, color: Colors.white, size: 20),
-                SizedBox(width: 12),
-                Text('Kayıt başarılı! Hoş geldin!'),
-              ],
-            ),
-            backgroundColor: AppTheme.success,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            ),
-          ),
-        );
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeShell()),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.error_rounded, color: Colors.white, size: 20),
-                const SizedBox(width: 12),
-                Expanded(child: Text(auth.error ?? 'Kayıt başarısız')),
-              ],
-            ),
-            backgroundColor: AppTheme.error,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            ),
-          ),
-        );
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -181,7 +126,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
           gradient: AppTheme.darkGradient,
         ),
         child: Stack(
-            children: [
+          children: [
             // Decorative elements
             Positioned(
               top: -100,
@@ -221,28 +166,22 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
             SafeArea(
               child: FadeTransition(
                 opacity: _fadeAnimation,
-                child: Column(
-                  children: [
-                    const SizedBox(height: AppTheme.spacingLg),
-                    // Logo and title
-                    _buildHeader(),
-                    const SizedBox(height: AppTheme.spacingLg),
-                    // Modern tab bar
-                    _buildTabBar(),
-              // Tab content
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  physics: const NeverScrollableScrollPhysics(),
-                  children: [
-                    _buildLoginTab(),
-                    _buildRegisterTab(),
-                  ],
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingLg),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: AppTheme.spacingLg),
+                      _buildHeader(),
+                      const SizedBox(height: AppTheme.spacingLg),
+                      _buildPortalSelector(context, 'student'),
+                      const SizedBox(height: AppTheme.spacingLg),
+                      _buildLoginForm(),
+                      const SizedBox(height: AppTheme.spacingLg),
+                    ],
+                  ),
                 ),
               ),
-            ],
-          ),
-        ),
             ),
             // Loading overlay
             if (_isLoading)
@@ -313,323 +252,151 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildTabBar() {
+  Widget _buildPortalSelector(BuildContext context, String currentPortal) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: AppTheme.spacingLg),
+      padding: const EdgeInsets.all(6),
       decoration: AppTheme.glassDecoration(borderRadius: AppTheme.radiusXl),
-      child: TabBar(
-        controller: _tabController,
-        indicator: BoxDecoration(
-          gradient: AppTheme.primaryGradient,
-          borderRadius: BorderRadius.circular(AppTheme.radiusXl),
-          boxShadow: AppTheme.glowShadow(AppTheme.accentPurple),
-        ),
-        indicatorSize: TabBarIndicatorSize.tab,
-        indicatorPadding: const EdgeInsets.all(4),
-        labelColor: Colors.white,
-        unselectedLabelColor: AppTheme.textOnDarkMuted,
-        labelStyle: AppTheme.bodyLarge.copyWith(fontWeight: FontWeight.w600),
-        unselectedLabelStyle: AppTheme.bodyLarge,
-        dividerColor: Colors.transparent,
-        tabs: const [
-          Tab(text: 'Giriş Yap'),
-          Tab(text: 'Kayıt Ol'),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Expanded(
+            child: _PortalChip(
+              label: 'Öğrenci',
+              icon: Icons.person_rounded,
+              isActive: currentPortal == 'student',
+              onTap: () {
+                // Already on Student portal
+              },
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _PortalChip(
+              label: 'Veli',
+              icon: Icons.family_restroom_rounded,
+              isActive: currentPortal == 'parent',
+              onTap: () {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(builder: (_) => const ParentAuthScreen()),
+                );
+              },
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _PortalChip(
+              label: 'Öğretmen',
+              icon: Icons.school_rounded,
+              isActive: currentPortal == 'teacher',
+              onTap: () {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(builder: (_) => const TeacherAuthScreen()),
+                );
+              },
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildLoginTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(AppTheme.spacingLg),
-      child: Form(
-        key: _loginFormKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: AppTheme.spacingMd),
-            // Welcome card
-            Container(
-              padding: const EdgeInsets.all(AppTheme.spacingLg),
-              decoration: AppTheme.glassDecoration(borderRadius: AppTheme.radiusXl),
-              child: Column(
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      gradient: AppTheme.greenGradient,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                      boxShadow: AppTheme.glowShadow(AppTheme.accentGreen),
-                    ),
-                    child: const Icon(
-                      Icons.login_rounded,
-                      size: 32,
-                      color: Colors.white,
-                    ),
+  Widget _buildLoginForm() {
+    return Form(
+      key: _loginFormKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Welcome card
+          Container(
+            padding: const EdgeInsets.all(AppTheme.spacingLg),
+            decoration: AppTheme.glassDecoration(borderRadius: AppTheme.radiusXl),
+            child: Column(
+              children: [
+                Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    gradient: AppTheme.greenGradient,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                    boxShadow: AppTheme.glowShadow(AppTheme.accentGreen),
                   ),
-                  const SizedBox(height: AppTheme.spacingMd),
-                  Text(
-                    'Hoş Geldiniz!',
-                    style: AppTheme.heading2.copyWith(color: AppTheme.textOnDark),
-                  ),
-                  const SizedBox(height: AppTheme.spacingSm),
-                  Text(
-                    'Hesabınıza giriş yaparak devam edin',
-                    style: AppTheme.bodyMedium.copyWith(color: AppTheme.textOnDarkMuted),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppTheme.spacingLg),
-            // Form fields
-            Container(
-              padding: const EdgeInsets.all(AppTheme.spacingLg),
-              decoration: AppTheme.glassDecoration(borderRadius: AppTheme.radiusXl),
-              child: Column(
-                children: [
-                  _buildTextField(
-                    controller: _loginEmailController,
-                    label: 'E-posta',
-                    hint: 'E-posta adresinizi girin',
-                    icon: Icons.email_outlined,
-                    keyboardType: TextInputType.emailAddress,
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'E-posta adresi gerekli';
-                      }
-                      if (!value.contains('@')) {
-                        return 'Geçerli bir e-posta adresi girin';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppTheme.spacingMd),
-                  _buildTextField(
-                    controller: _loginPasswordController,
-                    label: 'Şifre',
-                    hint: 'Şifrenizi girin',
-                    icon: Icons.lock_outline,
-                    isPassword: true,
-                    obscureText: _loginObscurePassword,
-                    onToggleObscure: () {
-                      setState(() => _loginObscurePassword = !_loginObscurePassword);
-                    },
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Şifre gerekli';
-                      }
-                      if (value.length < 6) {
-                        return 'Şifre en az 6 karakter olmalı';
-                      }
-                      return null;
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppTheme.spacingLg),
-            // Login button
-            _buildGradientButton(
-              text: 'Giriş Yap',
-              gradient: AppTheme.greenGradient,
-                onPressed: _login,
-              icon: Icons.arrow_forward_rounded,
-            ),
-            const SizedBox(height: AppTheme.spacingMd),
-            // Forgot password
-            Center(
-              child: TextButton(
-                onPressed: () {
-                  // TODO: Implement forgot password
-                },
-                child: Text(
-                  'Şifremi Unuttum',
-                  style: AppTheme.bodyMedium.copyWith(
-                    color: AppTheme.accentPurple,
-                    fontWeight: FontWeight.w600,
+                  child: const Icon(
+                    Icons.login_rounded,
+                    size: 30,
+                    color: Colors.white,
                   ),
                 ),
-              ),
+                const SizedBox(height: AppTheme.spacingMd),
+                Text(
+                  'Hoş Geldiniz!',
+                  style: AppTheme.heading2.copyWith(color: AppTheme.textOnDark),
+                ),
+                const SizedBox(height: AppTheme.spacingSm),
+                Text(
+                  'Öğrenci hesabınızla giriş yapın',
+                  style: AppTheme.bodyMedium.copyWith(color: AppTheme.textOnDarkMuted),
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
-  }
+          ),
+          const SizedBox(height: AppTheme.spacingLg),
+          // Form fields
+          Container(
+            padding: const EdgeInsets.all(AppTheme.spacingLg),
+            decoration: AppTheme.glassDecoration(borderRadius: AppTheme.radiusXl),
+            child: Column(
+              children: [
+                _buildTextField(
+                  controller: _loginEmailController,
+                  label: 'E-posta',
+                  hint: 'ogrenci@gmail.com',
+                  icon: Icons.email_outlined,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'E-posta adresi gerekli';
+                    }
+                    if (!value.contains('@')) {
+                      return 'Geçerli bir e-posta adresi girin';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: AppTheme.spacingMd),
+                _buildTextField(
+                  controller: _loginPasswordController,
+                  label: 'Şifre',
+                  hint: 'ogrenci1234',
+                  icon: Icons.lock_outline,
+                  isPassword: true,
+                  obscureText: _loginObscurePassword,
+                  onToggleObscure: () {
+                    setState(() => _loginObscurePassword = !_loginObscurePassword);
+                  },
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Şifre gerekli';
+                    }
+                    if (value.length < 6) {
+                      return 'Şifre en az 6 karakter olmalı';
+                    }
+                    return null;
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppTheme.spacingLg),
+          // Login button
+          _buildGradientButton(
+            text: 'Giriş Yap',
+            gradient: AppTheme.greenGradient,
+            onPressed: _login,
+            icon: Icons.arrow_forward_rounded,
+          ),
 
-  Widget _buildRegisterTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(AppTheme.spacingLg),
-      child: Form(
-        key: _registerFormKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: AppTheme.spacingMd),
-            // Welcome card
-            Container(
-              padding: const EdgeInsets.all(AppTheme.spacingLg),
-              decoration: AppTheme.glassDecoration(borderRadius: AppTheme.radiusXl),
-              child: Column(
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      gradient: AppTheme.blueGradient,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                      boxShadow: AppTheme.glowShadow(AppTheme.accentBlue),
-                    ),
-                    child: const Icon(
-                      Icons.person_add_rounded,
-                      size: 32,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: AppTheme.spacingMd),
-                  Text(
-                    'Hesap Oluştur',
-                    style: AppTheme.heading2.copyWith(color: AppTheme.textOnDark),
-                  ),
-                  const SizedBox(height: AppTheme.spacingSm),
-                  Text(
-                    'Başarı yolculuğuna başlamak için kayıt ol',
-                    style: AppTheme.bodyMedium.copyWith(color: AppTheme.textOnDarkMuted),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppTheme.spacingLg),
-            // Form fields
-            Container(
-              padding: const EdgeInsets.all(AppTheme.spacingLg),
-              decoration: AppTheme.glassDecoration(borderRadius: AppTheme.radiusXl),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildTextField(
-                    controller: _registerNameController,
-                          label: 'Ad',
-                          hint: 'Adınız',
-                          icon: Icons.person_outline,
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Ad gerekli';
-                      }
-                      if (value.length < 2) {
-                              return 'En az 2 karakter';
-                      }
-                      return null;
-                    },
-                        ),
-                      ),
-                      const SizedBox(width: AppTheme.spacingSm),
-                      Expanded(
-                        child: _buildTextField(
-                    controller: _registerSurnameController,
-                          label: 'Soyad',
-                          hint: 'Soyadınız',
-                          icon: Icons.person_outline,
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Soyad gerekli';
-                      }
-                      if (value.length < 2) {
-                              return 'En az 2 karakter';
-                      }
-                      return null;
-                    },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppTheme.spacingMd),
-                  _buildTextField(
-                    controller: _registerEmailController,
-                    label: 'E-posta',
-                    hint: 'E-posta adresinizi girin',
-                    icon: Icons.email_outlined,
-                    keyboardType: TextInputType.emailAddress,
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'E-posta adresi gerekli';
-                      }
-                      if (!value.contains('@')) {
-                        return 'Geçerli bir e-posta adresi girin';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppTheme.spacingMd),
-                  _buildTextField(
-                    controller: _registerPasswordController,
-                    label: 'Şifre',
-                    hint: 'Şifrenizi girin',
-                    icon: Icons.lock_outline,
-                    isPassword: true,
-                    obscureText: _registerObscurePassword,
-                    onToggleObscure: () {
-                      setState(() => _registerObscurePassword = !_registerObscurePassword);
-                    },
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Şifre gerekli';
-                      }
-                      if (value.length < 6) {
-                        return 'Şifre en az 6 karakter olmalı';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppTheme.spacingMd),
-                  _buildTextField(
-                    controller: _registerConfirmPasswordController,
-                    label: 'Şifre Tekrarı',
-                    hint: 'Şifrenizi tekrar girin',
-                    icon: Icons.lock_outline,
-                    isPassword: true,
-                    obscureText: _registerObscureConfirmPassword,
-                    onToggleObscure: () {
-                      setState(() => _registerObscureConfirmPassword = !_registerObscureConfirmPassword);
-                    },
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Şifre tekrarı gerekli';
-                      }
-                      if (value != _registerPasswordController.text) {
-                        return 'Şifreler eşleşmiyor';
-                      }
-                      return null;
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppTheme.spacingLg),
-            // Register button
-            _buildGradientButton(
-              text: 'Kayıt Ol',
-              gradient: AppTheme.blueGradient,
-              onPressed: _register,
-              icon: Icons.arrow_forward_rounded,
-            ),
-            const SizedBox(height: AppTheme.spacingMd),
-            // Terms text
-            Center(
-              child: Text(
-                'Kayıt olarak kullanım şartlarını kabul etmiş olursunuz',
-                style: AppTheme.caption.copyWith(color: AppTheme.textOnDarkMuted),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(height: AppTheme.spacingLg),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -710,13 +477,13 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         gradient: gradient,
         borderRadius: BorderRadius.circular(AppTheme.radiusMd),
         boxShadow: AppTheme.glowShadow(gradient.colors.first),
-              ),
-              child: ElevatedButton(
+      ),
+      child: ElevatedButton(
         onPressed: _isLoading ? null : onPressed,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  shadowColor: Colors.transparent,
-                  shape: RoundedRectangleBorder(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          shadowColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           ),
         ),
@@ -726,7 +493,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
             Text(
               text,
               style: AppTheme.bodyLarge.copyWith(
-                    color: Colors.white,
+                color: Colors.white,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -734,6 +501,57 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
               const SizedBox(width: AppTheme.spacingSm),
               Icon(icon, color: Colors.white, size: 22),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PortalChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  const _PortalChip({
+    required this.label,
+    required this.icon,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: isActive 
+              ? const Color(0xFF6366F1).withOpacity(0.9)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        ),
+        alignment: Alignment.center,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              color: isActive ? Colors.white : AppTheme.textOnDarkMuted,
+              size: 16,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: isActive ? Colors.white : AppTheme.textOnDarkMuted,
+                fontSize: 12,
+                fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
+              ),
+            ),
           ],
         ),
       ),

@@ -5,6 +5,10 @@ import '../providers/leaderboard_provider.dart';
 import '../providers/trial_provider.dart';
 import '../providers/pomodoro_provider.dart';
 import '../theme/app_theme.dart';
+import '../providers/app_state_provider.dart';
+import 'auth_screen.dart';
+import 'achievements_screen.dart';
+import 'official_exams_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -388,27 +392,45 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-                children: [
-                  Container(
-              padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                gradient: AppTheme.orangeGradient,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(
-                Icons.emoji_events_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
+          GestureDetector(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AchievementsScreen()),
+              );
+            },
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        gradient: AppTheme.orangeGradient,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.emoji_events_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Başarımlar',
+                      style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+                    ),
+                  ],
+                ),
+                Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 16,
+                  color: AppTheme.textSecondary,
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Text(
-              'Başarımlar',
-              style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
-            ),
-          ],
-        ),
+          ),
         const SizedBox(height: AppTheme.spacingMd),
         GridView.count(
           crossAxisCount: 2,
@@ -454,9 +476,9 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
 
   Widget _buildSettings() {
     return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
           'Ayarlar',
           style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
         ),
@@ -468,22 +490,47 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
           onTap: _showProfileInfo,
         ),
         _SettingsItem(
+          icon: Icons.history_edu_rounded,
+          title: 'Okul Notları',
+          subtitle: 'Yazılı sınav sonuçları ve karne notları',
+          onTap: () {
+            final authProvider = Provider.of<AuthProvider>(context, listen: false);
+            final sId = int.tryParse(authProvider.user?.id ?? '') ?? 0;
+            if (sId > 0) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => OfficialExamsScreen(
+                    studentId: sId,
+                    isParent: false,
+                    studentName: authProvider.user?.fullName,
+                  ),
+                ),
+              );
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Kullanıcı bilgisi alınamadı.')),
+              );
+            }
+          },
+        ),
+        _SettingsItem(
           icon: Icons.notifications_rounded,
           title: 'Bildirimler',
           subtitle: 'Hatırlatmalar ve güncellemeler',
-          onTap: () {},
+          onTap: _showNotificationsDialog,
         ),
         _SettingsItem(
           icon: Icons.security_rounded,
           title: 'Gizlilik',
           subtitle: 'Gizlilik ayarları',
-          onTap: () {},
+          onTap: _showPrivacyDialog,
         ),
         _SettingsItem(
           icon: Icons.help_rounded,
           title: 'Yardım',
           subtitle: 'SSS ve destek',
-          onTap: () {},
+          onTap: _showHelpDialog,
         ),
         _SettingsItem(
           icon: Icons.logout_rounded,
@@ -546,9 +593,97 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     );
   }
 
+  void _showNotificationsDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Bildirim Ayarları'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SwitchListTile(
+              title: const Text('Sınav Hatırlatmaları'),
+              value: true,
+              onChanged: (val) {},
+              activeColor: AppTheme.accentBlue,
+            ),
+            SwitchListTile(
+              title: const Text('Günlük Motivasyon'),
+              value: true,
+              onChanged: (val) {},
+              activeColor: AppTheme.accentBlue,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Tamam'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showPrivacyDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Gizlilik Politikası'),
+        content: const SingleChildScrollView(
+          child: Text(
+            'Verileriniz güvenle saklanmaktadır. Kişisel bilgileriniz üçüncü şahıslarla paylaşılmaz.\n\n'
+            'Detaylı bilgi için web sitemizi ziyaret edebilirsiniz.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Kapat'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showHelpDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Yardım ve Destek'),
+        content: const SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+               Text('Sıkça Sorulan Sorular:', style: TextStyle(fontWeight: FontWeight.bold)),
+               SizedBox(height: 8),
+               Text('• Deneme nasıl eklenir?'),
+               Text('  Ana sayfadaki "+" butonuna basarak ekleyebilirsiniz.'),
+               SizedBox(height: 8),
+               Text('• Pomodoro sayacı nasıl çalışır?'),
+               Text('  Çalışma sekmesinden süreyi başlatabilirsiniz.'),
+               SizedBox(height: 16),
+               Text('İletişim: destek@comentor.com'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Tamam'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showLogoutDialog() {
-    // Provider'ı dialog açılmadan önce al
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final appStateProvider = Provider.of<AppStateProvider>(context, listen: false);
     
     showDialog(
       context: context,
@@ -574,8 +709,19 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
           ),
           TextButton(
             onPressed: () async {
+              // Close dialog first
               Navigator.pop(dialogContext);
+
+              // Perform logout
               await authProvider.logout();
+              await appStateProvider.logout();
+              
+              if (context.mounted) {
+                 Navigator.of(context).pushAndRemoveUntil(
+                   MaterialPageRoute(builder: (context) => const AuthScreen()),
+                   (route) => false,
+                 );
+              }
             },
             child: Text(
               'Çıkış Yap',

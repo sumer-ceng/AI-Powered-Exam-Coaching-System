@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import '../models/pomodoro_models.dart';
+import '../models/trial_exam_models.dart';
 
 class PomodoroProvider extends ChangeNotifier {
   final ApiService _apiService = ApiService();
@@ -10,6 +12,7 @@ class PomodoroProvider extends ChangeNotifier {
   // Timer state (local)
   Timer? _timer;
   int _remainingTime = 25 * 60;
+  int _plannedDurationSeconds = 25 * 60; // Tracks the ACTUAL planned duration (not always 25 min)
   bool _isRunning = false;
   bool _isPaused = false;
   PomodoroPhase _currentPhase = PomodoroPhase.work;
@@ -20,6 +23,7 @@ class PomodoroProvider extends ChangeNotifier {
   PomodoroStatsDto? _stats;
   List<DailyScheduleDto> _weeklySchedule = [];
   List<StudyScheduleDto> _todaySchedule = [];
+  List<SubjectDto> _subjects = [];
   
   // State
   bool _isLoading = false;
@@ -36,9 +40,12 @@ class PomodoroProvider extends ChangeNotifier {
   PomodoroStatsDto? get stats => _stats;
   List<DailyScheduleDto> get weeklySchedule => _weeklySchedule;
   List<StudyScheduleDto> get todaySchedule => _todaySchedule;
+  List<SubjectDto> get subjects => _subjects;
   bool get isLoading => _isLoading;
   String? get error => _error;
   int get completedSessions => _stats?.completedSessions ?? _localCompletedSessions;
+  /// True if there is an ongoing (running or paused) pomodoro session
+  bool get hasActiveOrPausedSession => _isRunning || _isPaused;
 
   String get formattedTime {
     final minutes = _remainingTime ~/ 60;
@@ -47,8 +54,9 @@ class PomodoroProvider extends ChangeNotifier {
   }
 
   double get progress {
-    final totalDuration = _getDurationForPhase(_currentPhase);
-    return (_remainingTime / totalDuration);
+    // Use the actual planned duration, not the default 25-min phase duration
+    if (_plannedDurationSeconds <= 0) return 1.0;
+    return (_remainingTime / _plannedDurationSeconds).clamp(0.0, 1.0);
   }
 
   /// Pomodoro oturumu başlat (API)
@@ -67,8 +75,9 @@ class PomodoroProvider extends ChangeNotifier {
         final data = jsonDecode(response.body);
         _activeSession = PomodoroSessionDto.fromJson(data);
         
-        // Set timer duration
-        _remainingTime = (request.plannedDurationMinutes) * 60;
+        // Set timer duration — store the actual planned duration
+        _plannedDurationSeconds = request.plannedDurationMinutes * 60;
+        _remainingTime = _plannedDurationSeconds;
         _currentPhase = _getPhaseFromSessionType(request.sessionType);
         
         // Start the local timer
@@ -286,10 +295,18 @@ class PomodoroProvider extends ChangeNotifier {
     notifyListeners();
     
     try {
-      final response = await _apiService.post(
+      var response = await _apiService.post(
         '/api/Pomodoro/schedule',
         request.toJson(),
       );
+
+      // Backend compatibility: some deployments use StudySchedule controller.
+      if (response.statusCode == 404) {
+        response = await _apiService.post(
+          '/api/StudySchedule',
+          request.toJson(),
+        );
+      }
       
       if (_apiService.isSuccess(response)) {
         final data = jsonDecode(response.body);
@@ -377,6 +394,7 @@ class PomodoroProvider extends ChangeNotifier {
     
     _isRunning = true;
     _isPaused = false;
+    HapticFeedback.mediumImpact();
     
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_remainingTime > 0) {
@@ -394,6 +412,7 @@ class PomodoroProvider extends ChangeNotifier {
     _timer?.cancel();
     _isRunning = false;
     _isPaused = true;
+    HapticFeedback.lightImpact();
     notifyListeners();
   }
 
@@ -401,13 +420,19 @@ class PomodoroProvider extends ChangeNotifier {
     _timer?.cancel();
     _isRunning = false;
     _isPaused = false;
-    _resetToWorkPhase();
+    HapticFeedback.heavyImpact();
+    // Restore to the planned duration (not hardcoded 25 min)
+    _remainingTime = _plannedDurationSeconds;
     notifyListeners();
   }
 
   void _onTimerComplete() {
     _timer?.cancel();
     _isRunning = false;
+    
+    // Haptic feedback alert
+    HapticFeedback.vibrate();
+    Future.delayed(const Duration(milliseconds: 300), () => HapticFeedback.vibrate());
     
     // Auto-complete the session if there's an active one
     if (_activeSession != null) {
@@ -435,7 +460,8 @@ class PomodoroProvider extends ChangeNotifier {
 
   void _resetToWorkPhase() {
     _currentPhase = PomodoroPhase.work;
-    _remainingTime = 25 * 60;
+    _plannedDurationSeconds = 25 * 60;
+    _remainingTime = _plannedDurationSeconds;
   }
 
   int _getDurationForPhase(PomodoroPhase phase) {
@@ -478,7 +504,56 @@ class PomodoroProvider extends ChangeNotifier {
   StudySessionCompat? get currentStudySession => _currentStudySession;
   int get sessionXP => _sessionXP;
 
-  void startStudySession(dynamic session, int sessionIndex, String day) {
+  /// Dersleri yükle (API)
+  Future<void> loadSubjects() async {
+    try {
+      final response = await _apiService.get('/api/Subject');
+      if (_apiService.isSuccess(response)) {
+        final data = jsonDecode(response.body) as List;
+        _subjects = data.map((s) => SubjectDto.fromJson(s)).toList();
+        notifyListeners();
+      }
+    } catch (e) {
+      print('Dersler yüklenemedi: $e');
+    }
+  }
+
+  /// Serbest/Manuel Pomodoro oturumu başlat
+  Future<PomodoroSessionDto?> startManualSession({
+    required int? subjectId,
+    required int durationMinutes,
+    required String notes,
+  }) async {
+    HapticFeedback.mediumImpact();
+    
+    final request = StartPomodoroRequest(
+      subjectId: subjectId,
+      plannedDurationMinutes: durationMinutes,
+      sessionType: 'STUDY',
+      notes: notes.isNotEmpty ? notes : null,
+    );
+    
+    return startPomodoro(request);
+  }
+
+  /// Erken Tamamlama (Kullanıcı durdurduğunda eldeki süreyi kaydetmek için)
+  Future<PomodoroSessionDto?> completeEarly() async {
+    if (_activeSession == null) return null;
+    final elapsedSeconds = _plannedDurationSeconds - _remainingTime;
+    final elapsedMinutes = (elapsedSeconds ~/ 60).clamp(1, _plannedDurationSeconds ~/ 60);
+    
+    HapticFeedback.mediumImpact();
+    return completePomodoro(
+      request: CompletePomodoroRequest(
+        actualDurationMinutes: elapsedMinutes,
+        notes: _activeSession!.notes != null 
+            ? '${_activeSession!.notes} (Erken tamamlandı)' 
+            : 'Erken tamamlandı.',
+      ),
+    );
+  }
+
+  Future<void> startStudySession(dynamic session, int sessionIndex, String day) async {
     if (session is StudySessionCompat) {
       _currentStudySession = session;
     } else {
@@ -493,8 +568,46 @@ class PomodoroProvider extends ChangeNotifier {
     }
     _currentSessionIndex = sessionIndex;
     _currentDay = day;
-    _resetToWorkPhase();
+    // Use the session's own duration instead of defaulting to 25
+    final durationMin = _currentStudySession?.duration ?? 25;
+    _plannedDurationSeconds = durationMin * 60;
+    _currentPhase = PomodoroPhase.work;
+    _remainingTime = _plannedDurationSeconds;
     notifyListeners();
+
+    HapticFeedback.lightImpact();
+
+    // Auto-create backend session if subject matching is found
+    try {
+      if (_subjects.isEmpty) {
+        await loadSubjects();
+      }
+      
+      final matchingSubject = _subjects.firstWhere(
+        (s) => s.name.toLowerCase() == _currentStudySession!.subject.toLowerCase() ||
+               s.shortName.toLowerCase() == _currentStudySession!.subject.toLowerCase(),
+        orElse: () => SubjectDto(
+          id: -1,
+          name: '',
+          shortName: '',
+          colorHex: '',
+          examType: '',
+          maxQuestions: 0,
+          isActive: false,
+        ),
+      );
+
+      if (matchingSubject.id != -1) {
+        await startPomodoro(StartPomodoroRequest(
+          subjectId: matchingSubject.id,
+          plannedDurationMinutes: durationMin,
+          sessionType: 'STUDY',
+          notes: _currentStudySession!.topic.isNotEmpty ? _currentStudySession!.topic : null,
+        ));
+      }
+    } catch (e) {
+      print('startStudySession auto-backend session error: $e');
+    }
   }
 
   Map<String, dynamic> getStatistics() {
