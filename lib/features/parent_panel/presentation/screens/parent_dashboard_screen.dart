@@ -12,6 +12,7 @@ import '../widgets/academic_progress_card.dart';
 import '../widgets/upcoming_exams_card.dart';
 import '../widgets/teacher_meetings_button.dart';
 import '../widgets/official_exams_card.dart';
+import '../widgets/parent_accounting_button.dart';
 
 class ParentDashboardScreen extends StatefulWidget {
   const ParentDashboardScreen({super.key});
@@ -72,6 +73,8 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                     children: [
                       // ─── Hızlı Erişim ───────────────────────────────────
                       const TeacherMeetingsButton(),
+                      const SizedBox(height: 12),
+                      const ParentAccountingButton(),
 
                       const SizedBox(height: 28),
 

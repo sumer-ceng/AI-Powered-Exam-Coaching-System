@@ -93,4 +93,70 @@ class B2BService {
       };
     }
   }
+
+  /// Toplu Öğretmen Ekleme (Bulk Create Teachers)
+  /// POST /api/Counselor/bulk-create-teachers
+  Future<Map<String, dynamic>> bulkCreateTeachers(List<Map<String, dynamic>> teachers) async {
+    try {
+      final body = {
+        'teachers': teachers,
+      };
+
+      final response = await _apiService.post('/api/Counselor/bulk-create-teachers', body);
+      final responseBody = jsonDecode(response.body);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return {
+          'success': true,
+          'message': responseBody['message'] ?? 'Toplu öğretmen ekleme başarılı.',
+          'successCount': responseBody['successCount'],
+          'errorCount': responseBody['errorCount'],
+          'details': responseBody['details'],
+        };
+      } else {
+        return {
+          'success': false,
+          'message': responseBody['message'] ?? 'Toplu öğretmen eklenirken hata oluştu.',
+        };
+      }
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Bağlantı hatası: ${e.toString()}',
+      };
+    }
+  }
+
+  /// Toplu Öğrenci (ve Veli) Ekleme (Bulk Create Students)
+  /// POST /api/Counselor/bulk-create-students
+  Future<Map<String, dynamic>> bulkCreateStudents(List<Map<String, dynamic>> students) async {
+    try {
+      final body = {
+        'students': students,
+      };
+
+      final response = await _apiService.post('/api/Counselor/bulk-create-students', body);
+      final responseBody = jsonDecode(response.body);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return {
+          'success': true,
+          'message': responseBody['message'] ?? 'Toplu öğrenci ekleme başarılı.',
+          'successCount': responseBody['successCount'],
+          'errorCount': responseBody['errorCount'],
+          'details': responseBody['details'],
+        };
+      } else {
+        return {
+          'success': false,
+          'message': responseBody['message'] ?? 'Toplu öğrenci eklenirken hata oluştu.',
+        };
+      }
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Bağlantı hatası: ${e.toString()}',
+      };
+    }
+  }
 }

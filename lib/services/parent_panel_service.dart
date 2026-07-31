@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../models/parent_panel_models.dart';
 import '../models/sis_models.dart';
+import '../models/accounting_models.dart';
 import 'api_service.dart';
 
 class ParentPanelService {
@@ -234,6 +235,22 @@ class ParentPanelService {
         return StudentGradebookSummaryDto.fromJson(data);
       } else {
         throw Exception('Öğrenci sınav notları yüklenemedi: ${response.statusCode}');
+      }
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  Future<List<PaymentPlan>> getMyInstallments() async {
+    try {
+      final response = await _apiService.get('/api/Accounting/my-installments');
+      if (_apiService.isSuccess(response)) {
+        final List<dynamic> data = jsonDecode(response.body) as List<dynamic>;
+        return data
+            .map((e) => PaymentPlan.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      } else {
+        throw Exception('Taksit bilgileri yüklenemedi: ${response.statusCode}');
       }
     } catch (e) {
       rethrow;

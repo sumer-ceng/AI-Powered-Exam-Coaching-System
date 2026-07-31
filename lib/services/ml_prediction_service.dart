@@ -52,4 +52,42 @@ class MlPredictionService {
       return null;
     }
   }
+
+  /// Öğrenci Performans Analizi (Makine Öğrenmesi)
+  /// POST /api/MlPrediction/ogrenci-analiz
+  Future<Map<String, dynamic>?> ogrenciAnaliz(Map<String, dynamic> request) async {
+    try {
+      final response = await _apiService.post(
+        '/api/MlPrediction/ogrenci-analiz',
+        request,
+      );
+
+      if (_apiService.isSuccess(response)) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      print('OgrenciAnaliz Error: $e');
+      return null;
+    }
+  }
+
+  /// Haftalık Etüt Planı Oluşturma (Makine Öğrenmesi)
+  /// POST /api/MlPrediction/haftalik-etut-plani
+  Future<Map<String, dynamic>?> haftalikEtutPlani(Map<String, dynamic> request) async {
+    try {
+      final response = await _apiService.post(
+        '/api/MlPrediction/haftalik-etut-plani',
+        request,
+      );
+
+      if (_apiService.isSuccess(response)) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      print('HaftalikEtutPlani Error: $e');
+      return null;
+    }
+  }
 }

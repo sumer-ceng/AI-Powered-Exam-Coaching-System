@@ -8,6 +8,7 @@ import '../models/trial_exam_models.dart';
 import '../theme/app_theme.dart';
 import 'add_trial_screen.dart';
 import 'official_exams_screen.dart';
+import 'remedial_quiz_screen.dart';
 import '../models/ml_prediction.dart';
 import '../services/ml_prediction_service.dart';
 
@@ -671,6 +672,9 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final isStudent = !authProvider.isTeacher && !authProvider.isParent && !authProvider.isSuperAdmin;
+
     return Scaffold(
       backgroundColor: AppTheme.surfaceLight,
       body: FadeTransition(
@@ -716,7 +720,7 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
             ),
           ),
       ),
-      floatingActionButton: (_tabController.index == 3) ? null : _buildFAB(),
+      floatingActionButton: (isStudent || _tabController.index == 3) ? null : _buildFAB(),
     );
   }
 
@@ -925,6 +929,9 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
         final selectedType = _trialsTab == 0 ? 'TYT' : 'AYT';
         final filteredTrials = allTrials.where((t) => t.examType == selectedType).toList()
           ..sort((a, b) => b.examDate.compareTo(a.examDate));
+
+        final authProvider = Provider.of<AuthProvider>(context, listen: false);
+        final isStudent = !authProvider.isTeacher && !authProvider.isParent && !authProvider.isSuperAdmin;
         
         return Column(
           children: [
@@ -1008,7 +1015,7 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
                             trial: trial,
                             isImproved: isImproved,
                             onTap: () => _showTrialDetail(context, trial),
-                            onDelete: () => _deleteTrial(context, trial),
+                            onDelete: isStudent ? null : () => _deleteTrial(context, trial),
                           );
                         },
                       ),
@@ -2275,7 +2282,7 @@ class _ExamsScreenState extends State<ExamsScreen> with TickerProviderStateMixin
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => _TrialDetailSheet(detail: detail),
+      builder: (_) => TrialDetailSheet(detail: detail),
     );
   }
 
@@ -2765,10 +2772,10 @@ class _SubjectHighlightRow extends StatelessWidget {
 // ──────────────────────────────────────────────────────────────────────────
 // Deneme Detay Bottom Sheet
 // ──────────────────────────────────────────────────────────────────────────
-class _TrialDetailSheet extends StatelessWidget {
+class TrialDetailSheet extends StatelessWidget {
   final TrialExamDto detail;
 
-  const _TrialDetailSheet({required this.detail});
+  const TrialDetailSheet({required this.detail});
 
   @override
   Widget build(BuildContext context) {
@@ -3050,6 +3057,105 @@ class _SubjectScoreRow extends StatelessWidget {
               ),
             ],
           ),
+          if (score.topicScores.isNotEmpty) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Divider(color: Color(0xFFE2E8F0)),
+            ),
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                title: Text(
+                  'Kazanım/Konu Detayları (${score.topicScores.length} Konu)',
+                  style: AppTheme.bodySmall.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.accentPurple,
+                  ),
+                ),
+                tilePadding: EdgeInsets.zero,
+                dense: true,
+                children: score.topicScores.map((topic) {
+                  final hasMistakes = topic.wrongAnswers > 0 || topic.emptyAnswers > 0;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                topic.topicName,
+                                style: AppTheme.bodySmall.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${topic.correctAnswers}D ${topic.wrongAnswers}Y ${topic.emptyAnswers}B',
+                              style: AppTheme.caption.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: hasMistakes ? AppTheme.error : AppTheme.accentGreen,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (hasMistakes) ...[
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: InkWell(
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => RemedialQuizScreen(
+                                      subjectName: score.subjectName,
+                                      topicName: topic.topicName,
+                                    ),
+                                  ),
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.accentPurple.withOpacity(0.08),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: AppTheme.accentPurple.withOpacity(0.2)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.play_circle_outline_rounded,
+                                      size: 14,
+                                      color: AppTheme.accentPurple,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Soru Çöz ve Eksiği Kapat',
+                                      style: AppTheme.caption.copyWith(
+                                        color: AppTheme.accentPurple,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 10,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 4),
+                        const Divider(color: Color(0xFFF1F5F9), height: 1),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
         ],
       ),
     );

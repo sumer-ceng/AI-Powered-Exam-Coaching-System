@@ -79,6 +79,39 @@ class UpdateTrialExamRequest {
   }
 }
 
+/// Backend TopicScoreDto için model (Yeni eklendi)
+class TopicScoreDto {
+  final int id;
+  final int topicId;
+  final String topicName;
+  final int correctAnswers;
+  final int wrongAnswers;
+  final int emptyAnswers;
+  final double netScore;
+
+  TopicScoreDto({
+    required this.id,
+    required this.topicId,
+    required this.topicName,
+    required this.correctAnswers,
+    required this.wrongAnswers,
+    required this.emptyAnswers,
+    required this.netScore,
+  });
+
+  factory TopicScoreDto.fromJson(Map<String, dynamic> json) {
+    return TopicScoreDto(
+      id: json['id'] ?? 0,
+      topicId: json['topicId'] ?? 0,
+      topicName: json['topicName'] ?? json['TopicName'] ?? '',
+      correctAnswers: json['correctAnswers'] ?? 0,
+      wrongAnswers: json['wrongAnswers'] ?? 0,
+      emptyAnswers: json['emptyAnswers'] ?? 0,
+      netScore: (json['netScore'] ?? 0).toDouble(),
+    );
+  }
+}
+
 /// Backend SubjectScoreDto için model
 class SubjectScoreDto {
   final int id;
@@ -89,6 +122,7 @@ class SubjectScoreDto {
   final int wrongAnswers;
   final int emptyAnswers;
   final double netScore;
+  final List<TopicScoreDto> topicScores;
 
   SubjectScoreDto({
     required this.id,
@@ -99,6 +133,7 @@ class SubjectScoreDto {
     required this.wrongAnswers,
     required this.emptyAnswers,
     required this.netScore,
+    required this.topicScores,
   });
 
   factory SubjectScoreDto.fromJson(Map<String, dynamic> json) {
@@ -111,6 +146,9 @@ class SubjectScoreDto {
       wrongAnswers: json['wrongAnswers'] ?? 0,
       emptyAnswers: json['emptyAnswers'] ?? 0,
       netScore: (json['netScore'] ?? 0).toDouble(),
+      topicScores: (json['topicScores'] as List? ?? [])
+          .map((t) => TopicScoreDto.fromJson(t))
+          .toList(),
     );
   }
 }

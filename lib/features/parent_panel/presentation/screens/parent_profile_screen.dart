@@ -4,6 +4,7 @@ import '../../../../providers/auth_provider.dart';
 import '../../../../providers/app_state_provider.dart';
 import '../../../../providers/parent_provider.dart';
 import 'parent_auth_screen.dart';
+import 'parent_accounting_screen.dart';
 
 class ParentProfileScreen extends StatefulWidget {
   const ParentProfileScreen({super.key});
@@ -84,6 +85,16 @@ class _ParentProfileScreenState extends State<ParentProfileScreen> {
                   const SizedBox(height: 24),
                   const Divider(),
                   const SizedBox(height: 12),
+                   _buildActionRow(
+                    icon: Icons.account_balance_wallet_rounded,
+                    title: 'Ödeme ve Taksit Takibi',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const ParentAccountingScreen()),
+                      );
+                    },
+                  ),
                   _buildActionRow(
                     icon: Icons.lock_rounded,
                     title: 'Şifre Değiştir',

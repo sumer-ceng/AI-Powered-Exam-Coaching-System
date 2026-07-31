@@ -327,4 +327,32 @@ class AuthProvider extends ChangeNotifier {
     _loading = v;
     notifyListeners();
   }
+
+  /// Token'ı yenilemeyi dener (Refresh Token kullanarak)
+  Future<bool> tryTokenRefresh() async {
+    try {
+      final refresh = await SecureStore.getRefreshToken();
+      if (refresh == null || refresh.isEmpty) return false;
+
+      final authResponse = await _service.refreshToken(refresh);
+      _user = authResponse.user;
+      _loggedIn = authResponse.token.isNotEmpty;
+      
+      if (_loggedIn) {
+        await SecureStore.saveTokens(
+          authResponse.token,
+          refresh: authResponse.refreshToken,
+        );
+        await _saveUserInfo(authResponse.user);
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } catch (e) {
+      print('AuthProvider: Token refresh failed: $e');
+      // Yenileme hatası durumunda oturumu kapat
+      await logout();
+      return false;
+    }
+  }
 }

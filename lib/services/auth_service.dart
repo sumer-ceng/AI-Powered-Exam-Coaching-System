@@ -303,5 +303,43 @@ class AuthService {
   void logout() {
     _apiService.clearAuthToken();
   }
+
+  /// Token yenileme (Refresh Token)
+  /// POST /api/Auth/refresh-token
+  Future<AuthResponse> refreshToken(String token) async {
+    try {
+      final body = {
+        'token': token,
+      };
+
+      final response = await _apiService.post(
+        '/api/Auth/refresh-token',
+        body,
+      );
+
+      if (response.statusCode == 401 || response.statusCode == 400 || response.statusCode == 403) {
+        try {
+          final errorData = jsonDecode(response.body) as Map<String, dynamic>;
+          final errorMessage = errorData['message'] ?? errorData['Message'] ?? 'Oturum yenilenemedi';
+          throw Exception(errorMessage);
+        } catch (e) {
+          if (e is Exception) rethrow;
+          throw Exception('Oturum yenilenemedi');
+        }
+      }
+
+      final authResponse = _apiService.handleResponse<AuthResponse>(
+        response,
+        (data) => AuthResponse.fromJson(data),
+      );
+
+      // Yeni access token'ı API service'e kaydet
+      _apiService.setAuthToken(authResponse.token);
+
+      return authResponse;
+    } catch (e) {
+      throw Exception('Token yenileme hatası: ${e.toString()}');
+    }
+  }
 }
 

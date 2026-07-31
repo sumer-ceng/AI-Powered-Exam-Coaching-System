@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../models/auth_models.dart';
@@ -52,7 +53,7 @@ class ApiService {
       url = url.replace(queryParameters: queryParams);
     }
     
-    print('API Request: GET $url');
+    _logRequest('GET', url.toString());
 
     try {
       final response = await _client
@@ -77,16 +78,16 @@ class ApiService {
         request: response.request,
       );
 
-      print('API Response: ${utf8Response.statusCode} - ${utf8Response.body}');
+      _logResponse(utf8Response.statusCode, utf8Response.body);
       return utf8Response;
     } on SocketException catch (e) {
-      print('API Socket Error: ${e.message}');
+      _logError('API Socket Error: ${e.message}');
       rethrow;
     } on TimeoutException catch (e) {
-      print('API Timeout Error: ${e.message}');
+      _logError('API Timeout Error: ${e.message}');
       rethrow;
     } catch (e) {
-      print('API Error: $e');
+      _logError('API Error: $e');
       rethrow;
     }
   }
@@ -94,13 +95,12 @@ class ApiService {
   /// POST isteği gönder
   Future<http.Response> post(
     String endpoint,
-    Map<String, dynamic> body, {
+    dynamic body, {
     Duration timeout = const Duration(seconds: 60),
   }) async {
     final url = Uri.parse('$baseUrl$endpoint');
     
-    print('API Request: POST $url');
-    print('API Body: ${jsonEncode(body)}');
+    _logRequest('POST', url.toString(), body: body);
 
     try {
       final response = await _client
@@ -129,16 +129,16 @@ class ApiService {
         request: response.request,
       );
 
-      print('API Response: ${utf8Response.statusCode} - ${utf8Response.body}');
+      _logResponse(utf8Response.statusCode, utf8Response.body);
       return utf8Response;
     } on SocketException catch (e) {
-      print('API Socket Error: ${e.message}');
+      _logError('API Socket Error: ${e.message}');
       rethrow;
     } on TimeoutException catch (e) {
-      print('API Timeout Error: ${e.message}');
+      _logError('API Timeout Error: ${e.message}');
       rethrow;
     } catch (e) {
-      print('API Error: $e');
+      _logError('API Error: $e');
       rethrow;
     }
   }
@@ -146,13 +146,12 @@ class ApiService {
   /// PUT isteği gönder
   Future<http.Response> put(
     String endpoint,
-    Map<String, dynamic> body, {
+    dynamic body, {
     Duration timeout = const Duration(seconds: 60),
   }) async {
     final url = Uri.parse('$baseUrl$endpoint');
     
-    print('API Request: PUT $url');
-    print('API Body: ${jsonEncode(body)}');
+    _logRequest('PUT', url.toString(), body: body);
 
     try {
       final response = await _client
@@ -181,16 +180,16 @@ class ApiService {
         request: response.request,
       );
 
-      print('API Response: ${utf8Response.statusCode} - ${utf8Response.body}');
+      _logResponse(utf8Response.statusCode, utf8Response.body);
       return utf8Response;
     } on SocketException catch (e) {
-      print('API Socket Error: ${e.message}');
+      _logError('API Socket Error: ${e.message}');
       rethrow;
     } on TimeoutException catch (e) {
-      print('API Timeout Error: ${e.message}');
+      _logError('API Timeout Error: ${e.message}');
       rethrow;
     } catch (e) {
-      print('API Error: $e');
+      _logError('API Error: $e');
       rethrow;
     }
   }
@@ -202,7 +201,7 @@ class ApiService {
   }) async {
     final url = Uri.parse('$baseUrl$endpoint');
     
-    print('API Request: DELETE $url');
+    _logRequest('DELETE', url.toString());
 
     try {
       final response = await _client
@@ -227,16 +226,16 @@ class ApiService {
         request: response.request,
       );
 
-      print('API Response: ${utf8Response.statusCode} - ${utf8Response.body}');
+      _logResponse(utf8Response.statusCode, utf8Response.body);
       return utf8Response;
     } on SocketException catch (e) {
-      print('API Socket Error: ${e.message}');
+      _logError('API Socket Error: ${e.message}');
       rethrow;
     } on TimeoutException catch (e) {
-      print('API Timeout Error: ${e.message}');
+      _logError('API Timeout Error: ${e.message}');
       rethrow;
     } catch (e) {
-      print('API Error: $e');
+      _logError('API Error: $e');
       rethrow;
     }
   }
@@ -302,6 +301,73 @@ class ApiService {
   /// Basit success response kontrolü
   bool isSuccess(http.Response response) {
     return response.statusCode >= 200 && response.statusCode < 300;
+  }
+
+  // Safe logging helpers for debug mode & sensitive data masking
+  void _logRequest(String method, String url, {dynamic body}) {
+    if (kDebugMode) {
+      print('API Request: $method $url');
+      if (body != null) {
+        final maskedBody = _maskSensitiveData(body);
+        print('API Body: $maskedBody');
+      }
+    }
+  }
+
+  void _logResponse(int statusCode, String body) {
+    if (kDebugMode) {
+      final maskedBody = _maskSensitiveResponse(body);
+      print('API Response: $statusCode - $maskedBody');
+    }
+  }
+
+  void _logError(String message) {
+    if (kDebugMode) {
+      print(message);
+    }
+  }
+
+  dynamic _maskSensitiveData(dynamic data) {
+    if (data is Map) {
+      final Map<String, dynamic> masked = Map.from(data);
+      final sensitiveKeys = ['password', 'token', 'accessToken', 'refreshToken', 'email'];
+      for (final key in sensitiveKeys) {
+        if (masked.containsKey(key)) {
+          masked[key] = '********';
+        }
+      }
+      return jsonEncode(masked);
+    }
+    return data.toString();
+  }
+
+  String _maskSensitiveResponse(String body) {
+    try {
+      final parsed = jsonDecode(body);
+      if (parsed is Map<String, dynamic>) {
+        final Map<String, dynamic> masked = Map.from(parsed);
+        final sensitiveKeys = ['token', 'refreshToken', 'password', 'accessToken'];
+        for (final key in sensitiveKeys) {
+          if (masked.containsKey(key)) {
+            masked[key] = '********';
+          }
+        }
+        if (masked.containsKey('user') && masked['user'] is Map) {
+          final Map<String, dynamic> userMap = Map.from(masked['user']);
+          final userSensitiveKeys = ['email', 'password'];
+          for (final key in userSensitiveKeys) {
+            if (userMap.containsKey(key)) {
+              userMap[key] = '********';
+            }
+          }
+          masked['user'] = userMap;
+        }
+        return jsonEncode(masked);
+      }
+      return body;
+    } catch (_) {
+      return body;
+    }
   }
 }
 

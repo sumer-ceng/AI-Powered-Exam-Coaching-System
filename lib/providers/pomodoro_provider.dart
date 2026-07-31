@@ -279,8 +279,13 @@ class PomodoroProvider extends ChangeNotifier {
       final response = await _apiService.get('/api/Pomodoro/schedule/today');
       
       if (_apiService.isSuccess(response)) {
-        final data = jsonDecode(response.body) as List;
-        _todaySchedule = data.map((s) => StudyScheduleDto.fromJson(s)).toList();
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          _todaySchedule = decoded.map((s) => StudyScheduleDto.fromJson(s)).toList();
+        } else if (decoded is Map && decoded.containsKey('schedules')) {
+          final List schedulesData = decoded['schedules'] as List;
+          _todaySchedule = schedulesData.map((s) => StudyScheduleDto.fromJson(s as Map<String, dynamic>)).toList();
+        }
         notifyListeners();
       }
     } catch (e) {

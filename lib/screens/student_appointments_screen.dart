@@ -331,7 +331,9 @@ class _AppointmentCard extends StatelessWidget {
                     child: GestureDetector(
                       onTap: () async {
                         final Uri? url = Uri.tryParse(appointment.meetingUrl!);
-                        if (url != null && await canLaunchUrl(url)) {
+                        if (url != null && 
+                            (url.scheme == 'http' || url.scheme == 'https') && 
+                            await canLaunchUrl(url)) {
                           await launchUrl(url, mode: LaunchMode.externalApplication);
                         }
                       },

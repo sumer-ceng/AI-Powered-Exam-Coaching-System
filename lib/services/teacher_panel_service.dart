@@ -403,4 +403,44 @@ class TeacherPanelService {
       return false;
     }
   }
+
+  // --- NEW ETUT AUTOMATION ENDPOINTS ---
+
+  Future<List<Map<String, dynamic>>> getEtutSessions(String date) async {
+    try {
+      final response = await _apiService.get('/api/Etut/sessions', queryParams: {'date': date});
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final List<dynamic> data = jsonDecode(response.body) as List<dynamic>;
+        return data.cast<Map<String, dynamic>>();
+      }
+      throw Exception('Etüt seansları yüklenemedi: ${response.statusCode}');
+    } catch (e) {
+      print('TeacherPanelService: getEtutSessions error: $e');
+      rethrow;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getEtutSessionAttendance(int sessionId) async {
+    try {
+      final response = await _apiService.get('/api/Etut/session/$sessionId/attendance');
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final List<dynamic> data = jsonDecode(response.body) as List<dynamic>;
+        return data.cast<Map<String, dynamic>>();
+      }
+      throw Exception('Etüt yoklama listesi yüklenemedi: ${response.statusCode}');
+    } catch (e) {
+      print('TeacherPanelService: getEtutSessionAttendance error: $e');
+      rethrow;
+    }
+  }
+
+  Future<bool> submitEtutSessionAttendance(int sessionId, List<Map<String, dynamic>> attendances) async {
+    try {
+      final response = await _apiService.post('/api/Etut/session/$sessionId/attendance', attendances);
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      print('TeacherPanelService: submitEtutSessionAttendance error: $e');
+      return false;
+    }
+  }
 }

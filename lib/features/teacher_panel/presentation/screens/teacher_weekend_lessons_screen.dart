@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
 import '../../../../theme/app_theme.dart';
-import '../../../../models/remedial_lesson.dart';
 import '../../../../services/teacher_panel_service.dart';
 import '../../../../providers/auth_provider.dart';
-import 'teacher_attendance_screen.dart';
+import 'teacher_etut_attendance_screen.dart';
 
 class TeacherWeekendLessonsScreen extends StatefulWidget {
   const TeacherWeekendLessonsScreen({super.key});
@@ -15,14 +15,24 @@ class TeacherWeekendLessonsScreen extends StatefulWidget {
 
 class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScreen> {
   final TeacherPanelService _teacherPanelService = TeacherPanelService();
-  List<RemedialLesson> _myLessons = [];
+  List<Map<String, dynamic>> _myLessons = [];
   bool _isLoading = true;
   String? _errorMessage;
+
+  // Selected day: 6 = Saturday, 7 = Sunday
+  int _selectedDayOfWeek = 6;
 
   @override
   void initState() {
     super.initState();
     _loadWeekendLessons();
+  }
+
+  DateTime _getDateForDayOfWeek(int targetDayOfWeek) {
+    final now = DateTime.now();
+    final currentDayOfWeek = now.weekday;
+    final difference = targetDayOfWeek - currentDayOfWeek;
+    return now.add(Duration(days: difference));
   }
 
   Future<void> _loadWeekendLessons() async {
@@ -36,38 +46,22 @@ class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScree
       final auth = Provider.of<AuthProvider>(context, listen: false);
       final teacherId = auth.user?.teacherId ?? 1;
 
-      // 1) Sınıfları çek
-      final classrooms = await _teacherPanelService.getClassrooms();
-      List<RemedialLesson> lessons = [];
+      // Determine target date (Saturday or Sunday)
+      final targetDate = _getDateForDayOfWeek(_selectedDayOfWeek);
+      final dateStr = DateFormat('yyyy-MM-dd').format(targetDate);
 
-      // 2) Her sınıfın haftalık ders programını çek
-      for (var c in classrooms) {
-        final slots = await _teacherPanelService.getWeeklyTimetable(c.id);
+      // Fetch all sessions for that date
+      final allSessions = await _teacherPanelService.getEtutSessions(dateStr);
 
-        // 3) Bu hocaya ait olan ve Cumartesi(6) ya da Pazar(7) gününe denk gelen dersleri filtrele
-        final weekendSlots = slots.where((s) =>
-            s.teacherId == teacherId && (s.dayOfWeek == 6 || s.dayOfWeek == 7));
-
-        for (var slot in weekendSlots) {
-          lessons.add(RemedialLesson(
-            id: "${slot.dayOfWeek}_${slot.periodNumber}",
-            teacherId: teacherId.toString(),
-            teacherName: slot.teacherName ?? auth.user?.fullName ?? 'Öğretmen',
-            topic: slot.subjectName,
-            classroomId: c.id.toString(),
-            classroomName: c.name,
-            timeSlot: "${slot.dayOfWeek == 6 ? 'Cumartesi' : 'Pazar'} ${slot.startTime} - ${slot.endTime}",
-            isBlockSession: false,
-            isClassStudy: true,
-            students: List.generate(c.studentCount, (i) => RemedialStudent(id: i, name: '', examScore: 0, level: '')),
-            attendance: {},
-          ));
-        }
-      }
+      // Filter sessions for the current teacher
+      final filteredSessions = allSessions.where((s) {
+        final tId = (s['teacher_id'] ?? s['teacherId'] as num?)?.toInt();
+        return tId == teacherId;
+      }).toList();
 
       if (mounted) {
         setState(() {
-          _myLessons = lessons;
+          _myLessons = filteredSessions;
           _isLoading = false;
         });
       }
@@ -81,11 +75,9 @@ class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScree
     }
   }
 
-  DateTime _getDateForDayOfWeek(int targetDayOfWeek) {
-    final now = DateTime.now();
-    final currentDayOfWeek = now.weekday;
-    final difference = targetDayOfWeek - currentDayOfWeek;
-    return now.add(Duration(days: difference));
+  String _formatDayLabel(int dayOfWeek) {
+    final date = _getDateForDayOfWeek(dayOfWeek);
+    return DateFormat('d MMMM', 'tr_TR').format(date);
   }
 
   @override
@@ -94,7 +86,7 @@ class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScree
 
     if (_isLoading) {
       content = const Center(
-        child: CircularProgressIndicator(),
+        child: CircularProgressIndicator(color: AppTheme.accentBlue),
       );
     } else if (_errorMessage != null) {
       content = Center(
@@ -121,8 +113,22 @@ class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScree
         ),
       );
     } else if (_myLessons.isEmpty) {
-      content = const Center(
-        child: Text("Hafta sonu için planlanmış etüt bulunmamaktadır.", style: TextStyle(color: AppTheme.textSecondary)),
+      content = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.calendar_today_rounded, size: 48, color: AppTheme.textMuted),
+              const SizedBox(height: 16),
+              Text(
+                "${_selectedDayOfWeek == 6 ? 'Cumartesi' : 'Pazar'} günü için planlanmış etütünüz bulunmamaktadır.",
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
       );
     } else {
       content = ListView.builder(
@@ -130,6 +136,14 @@ class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScree
         padding: const EdgeInsets.all(16),
         itemBuilder: (context, index) {
           final lesson = _myLessons[index];
+          final subject = lesson['subject']?.toString() ?? 'Genel';
+          final topic = lesson['topic']?.toString() ?? 'Etüt Çalışması';
+          final classroom = lesson['classroom']?.toString() ?? 'Sınıf Bilgisi Yok';
+          final startTime = lesson['start_time'] ?? lesson['startTime'] ?? '';
+          final endTime = lesson['end_time'] ?? lesson['endTime'] ?? '';
+          final sessionType = lesson['session_type'] ?? lesson['sessionType'] ?? 'MINI_GROUP';
+          final studentsList = lesson['students'] as List? ?? [];
+          final isClassStudy = sessionType == 'CLASS_STUDY';
 
           return Card(
             margin: const EdgeInsets.symmetric(vertical: 8),
@@ -152,16 +166,31 @@ class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScree
                           const Icon(Icons.class_rounded, size: 14, color: AppTheme.accentPurple),
                           const SizedBox(width: 6),
                           Text(
-                            lesson.classroomName,
+                            classroom,
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.accentPurple),
                           ),
                         ],
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: (isClassStudy ? Colors.blue : Colors.teal).withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          isClassStudy ? 'Sınıf Etüdü' : 'Mini Grup',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: isClassStudy ? Colors.blue : Colors.teal,
+                          ),
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    lesson.topic,
+                    '$subject - $topic',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.primaryDark),
                   ),
                   const SizedBox(height: 12),
@@ -170,14 +199,14 @@ class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScree
                       const Icon(Icons.access_time_rounded, size: 14, color: AppTheme.textSecondary),
                       const SizedBox(width: 6),
                       Text(
-                        lesson.timeSlot,
+                        "$startTime - $endTime",
                         style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
                       ),
                       const Spacer(),
                       const Icon(Icons.people_alt_rounded, size: 14, color: AppTheme.textSecondary),
                       const SizedBox(width: 6),
                       Text(
-                        "${lesson.students.length} Öğrenci",
+                        "${studentsList.length} Öğrenci",
                         style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
                       ),
                     ],
@@ -186,29 +215,26 @@ class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScree
                   const Divider(height: 1),
                   const SizedBox(height: 10),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      const Text(
-                        "Sınıf Etüdü",
-                        style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: AppTheme.textMuted),
-                      ),
                       ElevatedButton.icon(
                         onPressed: () {
-                          final parts = lesson.id.split('_');
-                          final dayOfWeek = int.tryParse(parts[0]) ?? 6;
-                          final period = int.tryParse(parts[1]) ?? 1;
-                          final date = _getDateForDayOfWeek(dayOfWeek);
-
+                          final sId = (lesson['id'] ?? lesson['Id'] as num).toInt();
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => TeacherAttendanceScreen(
-                                initialClassroomId: int.tryParse(lesson.classroomId),
-                                initialDate: date,
-                                initialPeriod: period,
+                              builder: (_) => TeacherEtutAttendanceScreen(
+                                sessionId: sId,
+                                sessionName: '$subject - $topic',
+                                timeSlot: "$startTime - $endTime",
+                                classroom: classroom,
                               ),
                             ),
-                          ).then((_) => _loadWeekendLessons());
+                          ).then((updated) {
+                            if (updated == true) {
+                              _loadWeekendLessons();
+                            }
+                          });
                         },
                         icon: const Icon(Icons.assignment_turned_in_rounded, size: 14),
                         label: const Text("Yoklama Al"),
@@ -249,7 +275,81 @@ class _TeacherWeekendLessonsScreenState extends State<TeacherWeekendLessonsScree
           ),
         ],
       ),
-      body: content,
+      body: Column(
+        children: [
+          // Horizontal Day Selector
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+            child: Row(
+              children: [
+                _buildDayTab(6, "Cumartesi"),
+                const SizedBox(width: 12),
+                _buildDayTab(7, "Pazar"),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          // List content
+          Expanded(child: content),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDayTab(int dayOfWeek, String dayName) {
+    final isSelected = _selectedDayOfWeek == dayOfWeek;
+    final dateLabel = _formatDayLabel(dayOfWeek);
+
+    return Expanded(
+      child: InkWell(
+        onTap: () {
+          if (_selectedDayOfWeek != dayOfWeek) {
+            setState(() {
+              _selectedDayOfWeek = dayOfWeek;
+            });
+            _loadWeekendLessons();
+          }
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: isSelected ? AppTheme.accentBlue : const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: AppTheme.accentBlue.withOpacity(0.3),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    )
+                  ]
+                : null,
+          ),
+          child: Column(
+            children: [
+              Text(
+                dayName,
+                style: TextStyle(
+                  color: isSelected ? Colors.white : AppTheme.textPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                dateLabel,
+                style: TextStyle(
+                  color: isSelected ? Colors.white70 : AppTheme.textSecondary,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

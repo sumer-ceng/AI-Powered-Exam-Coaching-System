@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../services/teacher_panel_service.dart';
 import '../../../../models/panel_models.dart';
+import '../../../../models/trial_exam_models.dart';
+import '../../../../screens/exams_screen.dart';
 
 class TeacherPerformanceScreen extends StatefulWidget {
   const TeacherPerformanceScreen({super.key});
@@ -578,52 +580,88 @@ class _TeacherPerformanceScreenState extends State<TeacherPerformanceScreen> {
                         final totalNet = (exam['totalNet'] ?? exam['TotalNet'] ?? 0).toDouble();
                         final date = exam['examDate'] ?? exam['ExamDate'] ?? exam['createdAt'] ?? exam['CreatedAt'] ?? '';
 
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: (examType == 'TYT' ? Colors.blue : Colors.purple).withOpacity(0.1),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  examType,
-                                  style: TextStyle(
-                                    color: examType == 'TYT' ? Colors.blue : Colors.purple,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
+                        return InkWell(
+                          onTap: () async {
+                            showDialog(
+                              context: context,
+                              barrierDismissible: false,
+                              builder: (_) => const Center(child: CircularProgressIndicator(color: Color(0xFF1E3A8A))),
+                            );
+                            try {
+                              final response = await _service.getStudentTrialExamDetails(
+                                _selectedClassroomId!,
+                                perf.studentId,
+                                exam['id'] ?? exam['Id'] ?? 0,
+                              );
+                              if (context.mounted) Navigator.pop(context); // close loading
+                              
+                              final detail = TrialExamDto.fromJson(response);
+                              
+                              if (context.mounted) {
+                                showModalBottomSheet(
+                                  context: context,
+                                  backgroundColor: Colors.transparent,
+                                  isScrollControlled: true,
+                                  builder: (_) => TrialDetailSheet(detail: detail),
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) Navigator.pop(context); // close loading
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Detaylar yüklenemedi: $e'), backgroundColor: Colors.red),
+                                );
+                              }
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: (examType == 'TYT' ? Colors.blue : Colors.purple).withOpacity(0.1),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    examType,
+                                    style: TextStyle(
+                                      color: examType == 'TYT' ? Colors.blue : Colors.purple,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Deneme #${idx + 1}',
-                                      style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w600, fontSize: 13),
-                                    ),
-                                    if (date.isNotEmpty)
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
                                       Text(
-                                        date.toString().length >= 10 ? date.toString().substring(0, 10) : date.toString(),
-                                        style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                                        'Deneme #${idx + 1}',
+                                        style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w600, fontSize: 13),
                                       ),
-                                  ],
+                                      if (date.isNotEmpty)
+                                        Text(
+                                          date.toString().length >= 10 ? date.toString().substring(0, 10) : date.toString(),
+                                          style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                                        ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                '${totalNet.toStringAsFixed(1)} Net',
-                                style: const TextStyle(color: Color(0xFF1E3A8A), fontWeight: FontWeight.bold, fontSize: 15),
-                              ),
-                            ],
+                                Text(
+                                  '${totalNet.toStringAsFixed(1)} Net',
+                                  style: const TextStyle(color: Color(0xFF1E3A8A), fontWeight: FontWeight.bold, fontSize: 15),
+                                ),
+                              ],
+                            ),
                           ),
                         );
                       },

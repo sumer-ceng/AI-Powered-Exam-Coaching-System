@@ -6,6 +6,9 @@ import '../providers/leaderboard_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
 import '../theme/app_theme.dart';
+import '../providers/trial_provider.dart';
+import 'remedial_quiz_screen.dart';
+import '../models/trial_exam_models.dart';
 import '../services/gamification_service.dart';
 import '../models/streak_models.dart';
 import 'pomodoro_screen.dart';
@@ -65,6 +68,9 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
       
       // Fetch the study program
       Provider.of<ProgramProvider>(context, listen: false).fetchActiveSchedule();
+      
+      // Fetch trial exam details to identify weak topics
+      Provider.of<TrialProvider>(context, listen: false).loadDetailedTrials();
     });
   }
 
@@ -148,6 +154,8 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
                         _buildQuickStats(),
                         const SizedBox(height: AppTheme.spacingLg),
                         _buildQuickActionsGrid(),
+                        const SizedBox(height: AppTheme.spacingLg),
+                        _buildWeakTopicsWidget(),
                         const SizedBox(height: AppTheme.spacingLg),
                         _buildNextAppointmentWidget(),
                         const SizedBox(height: AppTheme.spacingLg),
@@ -518,8 +526,16 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
               ),
             ),
             const SizedBox(width: 12),
-            const Expanded(
-              child: SizedBox.shrink(),
+            Expanded(
+              child: _QuickActionCard(
+                title: 'Quizlerim',
+                subtitle: 'Eksikleri Kapat',
+                icon: Icons.psychology_rounded,
+                color: const Color(0xFFFF9600),
+                onTap: () {
+                  _showWeakTopicsBottomSheet(context);
+                },
+              ),
             ),
           ],
         ),
@@ -961,6 +977,350 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
       },
     );
   }
+
+  Widget _buildWeakTopicsWidget() {
+    return Consumer<TrialProvider>(
+      builder: (context, trialProvider, child) {
+        if (trialProvider.isLoading && trialProvider.detailedTrials.isEmpty) {
+          return const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16.0),
+              child: Center(
+                child: CircularProgressIndicator(color: AppTheme.accentPurple),
+              ),
+            ),
+          );
+        }
+
+        final weakTopics = _getWeakTopics(trialProvider.detailedTrials);
+        if (weakTopics.isEmpty) {
+          return const SizedBox.shrink();
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Eksiklerini Kapat',
+                      style: AppTheme.heading3.copyWith(color: AppTheme.textPrimary),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Son denemelerindeki yanlış ve boşlara göre önerilenler',
+                      style: AppTheme.bodySmall.copyWith(color: AppTheme.textSecondary),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTheme.spacingMd),
+            SizedBox(
+              height: 145,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: weakTopics.length.clamp(0, 5),
+                itemBuilder: (context, index) {
+                  final topic = weakTopics[index];
+                  final subject = topic['subjectName'] as String;
+                  final topicName = topic['topicName'] as String;
+                  final wrongs = topic['wrongAnswers'] as int;
+                  final empties = topic['emptyAnswers'] as int;
+                  
+                  final subjectColor = SubjectColors.getColor(subject);
+                  
+                  return Container(
+                    width: 220,
+                    margin: const EdgeInsets.only(right: 12),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      boxShadow: AppTheme.softShadow,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: subjectColor.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                subject,
+                                style: AppTheme.caption.copyWith(
+                                  color: subjectColor,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 9,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              topicName,
+                              style: AppTheme.bodySmall.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${wrongs}Y ${empties}B',
+                              style: AppTheme.caption.copyWith(
+                                color: AppTheme.error,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            InkWell(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => RemedialQuizScreen(
+                                      subjectName: subject,
+                                      topicName: topicName,
+                                    ),
+                                  ),
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.accentPurple,
+                                  borderRadius: BorderRadius.circular(8),
+                                  boxShadow: AppTheme.glowShadow(AppTheme.accentPurple),
+                                ),
+                                child: Text(
+                                  'Çöz',
+                                  style: AppTheme.caption.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  List<Map<String, dynamic>> _getWeakTopics(List<TrialExamDto> detailedTrials) {
+    final List<Map<String, dynamic>> weakTopics = [];
+    final Set<String> seenTopics = {};
+    
+    for (var trial in detailedTrials.reversed) {
+      for (var subjectScore in trial.subjectScores) {
+        for (var topicScore in subjectScore.topicScores) {
+          final hasMistakes = topicScore.wrongAnswers > 0 || topicScore.emptyAnswers > 0;
+          if (hasMistakes && !seenTopics.contains(topicScore.topicName)) {
+            seenTopics.add(topicScore.topicName);
+            weakTopics.add({
+              'subjectName': subjectScore.subjectName,
+              'topicName': topicScore.topicName,
+              'wrongAnswers': topicScore.wrongAnswers,
+              'emptyAnswers': topicScore.emptyAnswers,
+              'correctAnswers': topicScore.correctAnswers,
+            });
+          }
+        }
+      }
+    }
+    return weakTopics;
+  }
+
+  void _showWeakTopicsBottomSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.7,
+          ),
+          child: Consumer<TrialProvider>(
+            builder: (context, trialProvider, child) {
+              final weakTopics = _getWeakTopics(trialProvider.detailedTrials);
+              
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: Colors.grey[300],
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Eksik Konularım (Quizler)',
+                    style: AppTheme.heading2.copyWith(color: AppTheme.textPrimary),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Son denemelerinde yanlış veya boş bıraktığın konular',
+                    style: AppTheme.bodySmall.copyWith(color: AppTheme.textSecondary),
+                  ),
+                  const SizedBox(height: 20),
+                  if (trialProvider.isLoading && trialProvider.detailedTrials.isEmpty)
+                    const Center(child: CircularProgressIndicator(color: AppTheme.accentPurple))
+                  else if (weakTopics.isEmpty)
+                    Expanded(
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.stars_rounded, size: 64, color: AppTheme.success),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Harika! Hiç Eksik Konun Yok',
+                              style: AppTheme.bodyLarge.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Denemelerindeki tüm soruları doğru yanıtladın.',
+                              style: AppTheme.bodySmall.copyWith(color: AppTheme.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: weakTopics.length,
+                        itemBuilder: (context, index) {
+                          final topic = weakTopics[index];
+                          final subject = topic['subjectName'] as String;
+                          final topicName = topic['topicName'] as String;
+                          final wrongs = topic['wrongAnswers'] as int;
+                          final empties = topic['emptyAnswers'] as int;
+                          final color = SubjectColors.getColor(subject);
+                          
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                              boxShadow: AppTheme.softShadow,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: color.withOpacity(0.1),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          subject,
+                                          style: AppTheme.caption.copyWith(
+                                            color: color,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        topicName,
+                                        style: AppTheme.bodyMedium.copyWith(
+                                          fontWeight: FontWeight.bold,
+                                          color: AppTheme.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '$wrongs Yanlış, $empties Boş',
+                                        style: AppTheme.caption.copyWith(
+                                          color: AppTheme.error,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                ElevatedButton(
+                                  onPressed: () {
+                                    Navigator.pop(context); // Close bottom sheet
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => RemedialQuizScreen(
+                                          subjectName: subject,
+                                          topicName: topicName,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.accentPurple,
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                  ),
+                                  child: const Text('Çöz'),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
 }
 
 // Glass Stat Chip
@@ -1175,6 +1535,7 @@ class _ModernSessionCard extends StatelessWidget {
       ),
     );
   }
+
 }
 
 // Info Chip
