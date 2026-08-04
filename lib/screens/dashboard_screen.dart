@@ -45,6 +45,8 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
   Map<String, dynamic>? _studentDashboardData;
   final StudentPanelService _studentPanelService = StudentPanelService();
 
+  bool _isLoadingDashboard = true;
+
   @override
   void initState() {
     super.initState();
@@ -59,19 +61,39 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
     _animationController.forward();
     
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final leaderboardProvider = Provider.of<LeaderboardProvider>(context, listen: false);
-      leaderboardProvider.loadUserLeague();
-      leaderboardProvider.loadXpSummary();
-      _fetchStreakStatus();
-      _fetchNextAppointment();
-      _fetchStudentDashboard();
-      
-      // Fetch the study program
-      Provider.of<ProgramProvider>(context, listen: false).fetchActiveSchedule();
-      
-      // Fetch trial exam details to identify weak topics
-      Provider.of<TrialProvider>(context, listen: false).loadDetailedTrials();
+      _loadAllDashboardData();
     });
+  }
+
+  Future<void> _loadAllDashboardData() async {
+    if (!mounted) return;
+    setState(() {
+      _isLoadingDashboard = true;
+    });
+
+    final leaderboardProvider = Provider.of<LeaderboardProvider>(context, listen: false);
+    final programProvider = Provider.of<ProgramProvider>(context, listen: false);
+    final trialProvider = Provider.of<TrialProvider>(context, listen: false);
+
+    try {
+      await Future.wait([
+        leaderboardProvider.loadUserLeague().catchError((e) => print('Dashboard: loadUserLeague error: $e')),
+        leaderboardProvider.loadXpSummary().catchError((e) => print('Dashboard: loadXpSummary error: $e')),
+        _fetchStreakStatus().catchError((e) => print('Dashboard: _fetchStreakStatus error: $e')),
+        _fetchNextAppointment().catchError((e) => print('Dashboard: _fetchNextAppointment error: $e')),
+        _fetchStudentDashboard().catchError((e) => print('Dashboard: _fetchStudentDashboard error: $e')),
+        programProvider.fetchActiveSchedule().catchError((e) => print('Dashboard: fetchActiveSchedule error: $e')),
+        trialProvider.loadDetailedTrials().catchError((e) => print('Dashboard: loadDetailedTrials error: $e')),
+      ]);
+    } catch (e) {
+      print('Dashboard: Error loading dashboard data: $e');
+    }
+
+    if (mounted) {
+      setState(() {
+        _isLoadingDashboard = false;
+      });
+    }
   }
 
   Future<void> _fetchStudentDashboard() async {
@@ -132,43 +154,48 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoadingDashboard) {
+      return const DashboardSkeleton();
+    }
+
     return Consumer<LeaderboardProvider>(
       builder: (context, leaderboardProvider, child) {
-        if (leaderboardProvider.isLoading) {
-          return const DashboardSkeleton();
-        }
-
         return Scaffold(
           backgroundColor: AppTheme.surfaceLight,
           body: FadeTransition(
             opacity: _fadeAnimation,
-            child: CustomScrollView(
-              slivers: [
-                _buildModernHeader(),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppTheme.spacingMd),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildQuickStats(),
-                        const SizedBox(height: AppTheme.spacingLg),
-                        _buildQuickActionsGrid(),
-                        const SizedBox(height: AppTheme.spacingLg),
-                        _buildWeakTopicsWidget(),
-                        const SizedBox(height: AppTheme.spacingLg),
-                        _buildNextAppointmentWidget(),
-                        const SizedBox(height: AppTheme.spacingLg),
-                        _buildDailyProgress(),
-                        _buildLeagueStandingCard(),
-                        const SizedBox(height: AppTheme.spacingLg),
-                        _buildTodayProgram(),
-                        const SizedBox(height: AppTheme.spacingXl),
-                      ],
+            child: RefreshIndicator(
+              color: AppTheme.accentPurple,
+              onRefresh: _loadAllDashboardData,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  _buildModernHeader(),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppTheme.spacingMd),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildQuickStats(),
+                          const SizedBox(height: AppTheme.spacingLg),
+                          _buildQuickActionsGrid(),
+                          const SizedBox(height: AppTheme.spacingLg),
+                          _buildWeakTopicsWidget(),
+                          const SizedBox(height: AppTheme.spacingLg),
+                          _buildNextAppointmentWidget(),
+                          const SizedBox(height: AppTheme.spacingLg),
+                          _buildDailyProgress(),
+                          _buildLeagueStandingCard(),
+                          const SizedBox(height: AppTheme.spacingLg),
+                          _buildTodayProgram(),
+                          const SizedBox(height: AppTheme.spacingXl),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
