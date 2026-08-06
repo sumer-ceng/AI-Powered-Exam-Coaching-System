@@ -353,13 +353,12 @@ class _TeacherAuthScreenState extends State<TeacherAuthScreen> with SingleTicker
               children: [
                 _buildTextField(
                   controller: _loginEmailController,
-                  label: 'E-posta',
-                  hint: 'ogretmen@gmail.com',
-                  icon: Icons.email_outlined,
-                  keyboardType: TextInputType.emailAddress,
+                  label: 'Kullanıcı ID',
+                  hint: 'Kullanıcı ID girin',
+                  icon: Icons.person_outline,
+                  keyboardType: TextInputType.text,
                   validator: (value) {
-                    if (value == null || value.isEmpty) return 'E-posta gerekli';
-                    if (!value.contains('@')) return 'Geçerli e-posta girin';
+                    if (value == null || value.isEmpty) return 'Kullanıcı ID gerekli';
                     return null;
                   },
                 ),

@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../../providers/auth_provider.dart';
 import '../../../../services/teacher_panel_service.dart';
 import '../../../../models/panel_models.dart';
 import '../../../../models/sis_models.dart';
@@ -24,10 +26,11 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
 
   List<Classroom> _classrooms = [];
   int? _selectedClassroomId;
-  List<StudentPerformance> _students = [];
+  List<AttendanceRecordDto> _students = [];
   bool _isLoading = true;
   bool _loadingStudents = false;
   bool _isSubmitting = false;
+  String? _errorMessage;
 
   // Parameters
   DateTime _selectedDate = DateTime.now();
@@ -76,24 +79,77 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
   }
 
   Future<void> _loadStudents(int classroomId) async {
-    setState(() { _loadingStudents = true; });
+    setState(() {
+      _loadingStudents = true;
+      _errorMessage = null;
+      _students = [];
+    });
     try {
-      final students = await _service.getStudentPerformances(classroomId);
+      final auth = Provider.of<AuthProvider>(context, listen: false);
+      final isTeacher = auth.isTeacher;
+      final teacherId = auth.user?.teacherId;
+
+      if (isTeacher && teacherId != null) {
+        final slots = await _service.getWeeklyTimetable(classroomId);
+        final weekday = _selectedDate.weekday;
+        
+        bool hasLesson = false;
+        if (_selectedPeriod > 0) {
+          hasLesson = slots.any((s) => 
+            s.dayOfWeek == weekday && 
+            s.periodNumber == _selectedPeriod && 
+            s.teacherId == teacherId
+          );
+        } else {
+          hasLesson = slots.any((s) => 
+            s.dayOfWeek == weekday && 
+            s.teacherId == teacherId
+          );
+        }
+
+        if (!hasLesson) {
+          if (!mounted) return;
+          setState(() {
+            _students = [];
+            _loadingStudents = false;
+            _errorMessage = _selectedPeriod > 0
+                ? "Bu ders saatinde bu sınıfta atanmış bir dersiniz bulunmamaktadır. Yoklama alamazsınız."
+                : "Bugün bu sınıfta atanmış herhangi bir dersiniz bulunmamaktadır. Yoklama alamazsınız.";
+          });
+          return;
+        }
+      }
+
+      final isoDateStr = "${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}T00:00:00Z";
+      final attendanceRecords = await _service.getClassroomAttendance(classroomId, isoDateStr, _selectedPeriod);
+      
       if (!mounted) return;
       setState(() {
-        _students = students;
+        _students = attendanceRecords;
         _loadingStudents = false;
-        // Initialize attendance map
-        for (var s in _students) {
-          _attendanceMap[s.studentId] = _attendanceMap[s.studentId] ?? 'Present';
+        _errorMessage = null;
+        
+        _attendanceMap.clear();
+        _excuseReasonMap.clear();
+        _notesMap.clear();
+
+        for (var r in _students) {
+          _attendanceMap[r.studentId] = r.status;
+          if (r.isExcused) {
+            _excuseReasonMap[r.studentId] = r.excusedReason ?? 'Okul İzni';
+          }
+          if (r.note != null && r.note!.isNotEmpty) {
+            _notesMap[r.studentId] = r.note!;
+          }
         }
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() { _students = []; _loadingStudents = false; });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Öğrenciler yüklenemedi: $e'), backgroundColor: Colors.red),
-      );
+      setState(() {
+        _students = [];
+        _loadingStudents = false;
+        _errorMessage = 'Öğrenciler yüklenemedi: $e';
+      });
     }
   }
 
@@ -402,6 +458,9 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
                         );
                         if (date != null) {
                           setState(() { _selectedDate = date; });
+                          if (_selectedClassroomId != null) {
+                            _loadStudents(_selectedClassroomId!);
+                          }
                         }
                       },
                       child: Row(
@@ -447,6 +506,9 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
                         onChanged: (val) {
                           if (val != null) {
                             setState(() { _selectedPeriod = val; });
+                            if (_selectedClassroomId != null) {
+                              _loadStudents(_selectedClassroomId!);
+                            }
                           }
                         },
                       ),
@@ -466,107 +528,136 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
             Expanded(
               child: _loadingStudents
                   ? const Center(child: CircularProgressIndicator(color: Color(0xFF1E3A8A)))
-                  : _students.isEmpty
-                      ? const Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.person_off_rounded, color: Color(0xFF94A3B8), size: 48),
-                              SizedBox(height: 8),
-                              Text('Bu sınıfta öğrenci yok.', style: TextStyle(color: Color(0xFF64748B), fontSize: 13)),
-                            ],
+                  : _errorMessage != null
+                      ? Center(
+                          child: Container(
+                            margin: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: const Color(0xFFFCA5A5)),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.info_outline_rounded, color: Color(0xFFDC2626), size: 48),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _errorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xFF991B1B),
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         )
-                      : Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.02),
-                                blurRadius: 10,
-                                offset: const Offset(0, 4),
+                      : _students.isEmpty
+                          ? const Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.person_off_rounded, color: Color(0xFF94A3B8), size: 48),
+                                  SizedBox(height: 8),
+                                  Text('Bu sınıfta öğrenci yok.', style: TextStyle(color: Color(0xFF64748B), fontSize: 13)),
+                                ],
                               ),
-                            ],
-                          ),
-                          child: ListView.separated(
-                            itemCount: _students.length,
-                            separatorBuilder: (_, __) => const Divider(color: Color(0xFFE2E8F0), height: 1),
-                            itemBuilder: (context, idx) {
-                              final s = _students[idx];
-                              final status = _attendanceMap[s.studentId] ?? 'Present';
-                              final hasNote = _notesMap.containsKey(s.studentId) || _excuseReasonMap.containsKey(s.studentId);
+                            )
+                          : Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: const Color(0xFFE2E8F0)),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withOpacity(0.02),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: ListView.separated(
+                                itemCount: _students.length,
+                                separatorBuilder: (_, __) => const Divider(color: Color(0xFFE2E8F0), height: 1),
+                                itemBuilder: (context, idx) {
+                                  final s = _students[idx];
+                                  final status = _attendanceMap[s.studentId] ?? 'Present';
+                                  final hasNote = _notesMap.containsKey(s.studentId) || _excuseReasonMap.containsKey(s.studentId);
+                                  final fullName = "${s.studentName} ${s.studentSurname}".trim();
 
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
-                                  children: [
-                                    CircleAvatar(
-                                      backgroundColor: const Color(0xFFEFF6FF),
-                                      radius: 20,
-                                      child: Text(
-                                        s.studentName.isNotEmpty ? s.studentName[0].toUpperCase() : '?',
-                                        style: const TextStyle(color: Color(0xFF1E3A8A), fontWeight: FontWeight.bold),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            s.studentName,
-                                            style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 14),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            'Öğrenci ID: ${s.studentId}',
-                                            style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    // Attendance Quick buttons: Present (P), Absent (A), Late (L)
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                    child: Row(
                                       children: [
-                                        _buildStatusButton(s.studentId, 'Present', 'Geldi', Colors.green),
-                                        const SizedBox(width: 4),
-                                        _buildStatusButton(s.studentId, 'Absent', 'Yok', Colors.red),
-                                        const SizedBox(width: 4),
-                                        _buildStatusButton(s.studentId, 'Late', 'Geç', Colors.orange),
+                                        CircleAvatar(
+                                          backgroundColor: const Color(0xFFEFF6FF),
+                                          radius: 20,
+                                          child: Text(
+                                            fullName.isNotEmpty ? fullName[0].toUpperCase() : '?',
+                                            style: const TextStyle(color: Color(0xFF1E3A8A), fontWeight: FontWeight.bold),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                fullName,
+                                                style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 14),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'Öğrenci ID: ${s.studentId}',
+                                                style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        // Attendance Quick buttons: Present (P), Absent (A), Late (L)
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            _buildStatusButton(s.studentId, 'Present', 'Geldi', Colors.green),
+                                            const SizedBox(width: 4),
+                                            _buildStatusButton(s.studentId, 'Absent', 'Yok', Colors.red),
+                                            const SizedBox(width: 4),
+                                            _buildStatusButton(s.studentId, 'Late', 'Geç', Colors.orange),
+                                          ],
+                                        ),
+                                        const SizedBox(width: 6),
+                                        // Custom Note / Excuse Button
+                                        IconButton(
+                                          icon: Icon(
+                                            hasNote ? Icons.note_rounded : Icons.note_add_outlined, 
+                                            color: status == 'Excused' 
+                                                ? Colors.blueAccent 
+                                                : hasNote ? Colors.teal : const Color(0xFF94A3B8),
+                                            size: 20,
+                                          ),
+                                          onPressed: () => _showExcuseDetailsDialog(s.studentId, fullName),
+                                          tooltip: 'Mazeret veya Not Ekle',
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(),
+                                        ),
                                       ],
                                     ),
-                                    const SizedBox(width: 6),
-                                    // Custom Note / Excuse Button
-                                    IconButton(
-                                      icon: Icon(
-                                        hasNote ? Icons.note_rounded : Icons.note_add_outlined, 
-                                        color: status == 'Excused' 
-                                            ? Colors.blueAccent 
-                                            : hasNote ? Colors.teal : const Color(0xFF94A3B8),
-                                        size: 20,
-                                      ),
-                                      onPressed: () => _showExcuseDetailsDialog(s.studentId, s.studentName),
-                                      tooltip: 'Mazeret veya Not Ekle',
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                        ),
+                                  );
+                                },
+                              ),
+                            ),
             ),
             const SizedBox(height: 16),
 
             // Submit button
-            if (_students.isNotEmpty)
+            if (_students.isNotEmpty && _errorMessage == null)
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(

@@ -105,7 +105,7 @@ class AuthProvider extends ChangeNotifier {
         lower.contains('şifre hatalı') ||
         lower.contains('veli girişi başarısız') ||
         lower.contains('öğretmen girişi başarısız')) {
-      return 'E-posta adresiniz veya şifreniz hatalı. Lütfen bilgilerinizi kontrol edip tekrar deneyin.';
+      return 'Kullanıcı ID\'niz veya şifreniz hatalı. Lütfen bilgilerinizi kontrol edip tekrar deneyin.';
     }
 
     // 3. Server errors

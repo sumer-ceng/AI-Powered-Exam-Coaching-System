@@ -219,6 +219,21 @@ class TeacherPanelService {
 
   // --- ATTENDANCE ---
 
+  Future<List<AttendanceRecordDto>> getClassroomAttendance(
+      int classroomId, String date, int periodNumber) async {
+    final response = await _apiService.get(
+      '/api/Attendance/classroom/$classroomId/students',
+      queryParams: {
+        'date': date,
+        'periodNumber': periodNumber.toString(),
+      },
+    );
+    return _apiService.handleListResponse<AttendanceRecordDto>(
+      response,
+      (json) => AttendanceRecordDto.fromJson(json),
+    );
+  }
+
   Future<bool> takeAttendance(TakeAttendanceRequestDto request) async {
     try {
       final response = await _apiService.post('/api/Attendance/take', request.toJson());

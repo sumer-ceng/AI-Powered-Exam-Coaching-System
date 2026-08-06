@@ -349,16 +349,13 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
               children: [
                 _buildTextField(
                   controller: _loginEmailController,
-                  label: 'E-posta',
-                  hint: 'ogrenci@gmail.com',
-                  icon: Icons.email_outlined,
-                  keyboardType: TextInputType.emailAddress,
+                  label: 'Kullanıcı ID',
+                  hint: 'Kullanıcı ID girin',
+                  icon: Icons.person_outline,
+                  keyboardType: TextInputType.text,
                   validator: (value) {
                     if (value == null || value.isEmpty) {
-                      return 'E-posta adresi gerekli';
-                    }
-                    if (!value.contains('@')) {
-                      return 'Geçerli bir e-posta adresi girin';
+                      return 'Kullanıcı ID gerekli';
                     }
                     return null;
                   },
